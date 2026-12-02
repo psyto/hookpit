@@ -1,4 +1,4 @@
-# 仕様 v4: 上場初日の hook を AI が書いて戦う(作業名 hookpit)
+# 仕様 v5: 上場初日の hook を AI が書いて戦う(作業名 hookpit)
 
 ETHGlobal Agentic Markets(2026-12-03〜12-07 02:00 JST、Continuity 部門)用。開始前(12-02)に書いた。開始前からある物は本リポの 11-21 の調査(REPORT.md・replay_policies.py・measure.py ほか・データ、DATA_SHA256.txt)と、frontier.py とこの仕様だけ。以下で「作る」と書いた物はすべて大会中に作る。
 
@@ -93,10 +93,10 @@ ETHGlobal Agentic Markets(2026-12-03〜12-07 02:00 JST、Continuity 部門)用�
   3. f と来た/来ないを event に出す。
 - 同じ元の tx の中の swap は同じ再生の tx の中で順に動くので、transient storage は元の tx の中では残り、tx をまたぐと消える(実際どおり)。
 - hook は区分を読めない: 区分は `replayTx` の calldata にだけあり、hook への呼び出しの引数に入らない。`extsload` が返すのは §6.3 の slot だけ。
-- **ガスの扱い**: 外側の tx のガスは、区分によらず swap の件数だけで決める = 1,000,000 + 800,000 × その tx の swap の件数(hook の 2 回の呼び出し 600k と状態の置き換え等の余裕。Codex r4-1)。anvil の block の gas の上限は 1,000,000,000 で、1 つの元の tx が 1,200 swap を超えない限り収まる。超える tx は全提出で共通に採点から外す(凍結の前に練習用・試験の条件で数を確かめる)。そのうえで、hook を呼ぶ前の処理は区分を読まずに行う(区分を読むのは (iii) だけ)。hook への呼び出しは常にちょうど 300,000 gas(EIP-150 の 63/64 で足りなくならないよう、外側を十分に大きくする)。calldata の 0 の数による intrinsic gas の差は、hook に渡すガスを固定しているので hook からは見えない。
+- **ガスの扱い**: 外側の tx のガスは、区分によらず swap の件数だけで決める = 1,000,000 + 800,000 × その tx の swap の件数(hook の 2 回の呼び出し 600k と状態の置き換え等の余裕。Codex r4-1)。block の gas の上限は §6.2 のとおりデータから決めるので、tx も block も必ず収まる。そのうえで、hook を呼ぶ前の処理は区分を読まずに行う(区分を読むのは (iii) だけ)。hook への呼び出しは常にちょうど 300,000 gas(EIP-150 の 63/64 で足りなくならないよう、外側を十分に大きくする)。calldata の 0 の数による intrinsic gas の差は、hook に渡すガスを固定しているので hook からは見えない。
 
 ### 6.2 block と時刻
-- 記録の block ごとに、その block の再生 tx を元の順(log の順)にまとめて送ってから 1 block 掘る(automine を切り、`anvil_setNextBlockTimestamp` で時刻を合わせる)。block の中の順は送った順(同じ送り手は nonce の順、違う送り手は anvil の `--order fifo`)で固定する。anvil の block の gas の上限は 1,000,000,000 にする。記録の block の間が空いていれば `anvil_mine` で同じ数だけ進める。
+- 記録の block ごとに、その block の再生 tx を元の順(log の順)にまとめて送ってから 1 block 掘る(automine を切り、`anvil_setNextBlockTimestamp` で時刻を合わせる)。block の中の順は送った順(同じ送り手は nonce の順、違う送り手は anvil の `--order fifo`)で固定する。**anvil の block の gas の上限は、採点の前にデータから決める** = 記録の block ごとの必要ガス(その block の再生 tx の外側のガスの和)の最大値以上(下限 1,000,000,000)。練習用は凍結の前、試験用は採点の前に計算して記録する。掘った後に、各 block に予定した tx が全部入ったことを確かめ、入らなければ採点器の不具合として止める(hook の失格にしない。Codex r5)。記録の block の間が空いていれば `anvil_mine` で同じ数だけ進める。
 - block 番号と時刻は「プールの最初の swap からの経過」に置き換える(最初の swap = block 1,000,000・時刻 1,800,000,000)。絶対の番号で記録を見分けられないようにする。
 - 送り手の nonce と ETH は採点器が `anvil_setNonce`・`anvil_setBalance` で用意する。
 
@@ -221,3 +221,4 @@ ETHGlobal Agentic Markets(2026-12-03〜12-07 02:00 JST、Continuity 部門)用�
 | r4-2 打ち切りで提出ごとに集合が変わる | プールごとに全提出を採点してから次へ、終わったプールを全員共通に(§12) |
 | r4-3 5,000 件の打ち切り後の分母 | 条件は全量、採点は先頭 5,000 件で統一(§3.2) |
 | r4-4 hook が `Dropped` を出すと区別できない | hook の呼び出しを `try` で受けて `HookFailed` に変える(§6.1) |
+| r5(r4-1 の残り)block の中の tx の和が上限を超えうる | block の gas の上限を block ごとの必要ガスの最大値から決める、掘った後に全部入ったか確かめる(§6.2) |
