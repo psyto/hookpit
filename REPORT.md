@@ -1,3 +1,5 @@
+> Pre-event research for hookpit (written 2026-11-21, in Japanese). English summary: [README.md](README.md).
+
 # CCA 後の v4 プールの初日 LP 損益(2026-11-21 実測)
 
 すべて公開 RPC と鍵なし API で取った。トランザクションは送っていない。数字は `data/` から再現できる(手順は末尾)。
