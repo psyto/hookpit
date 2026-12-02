@@ -1,4 +1,4 @@
-# 仕様 v5: 上場初日の hook を AI が書いて戦う(作業名 hookpit)
+# 仕様 v5: 上場初日の hook を AI が書いて戦う— hookpit
 
 ETHGlobal Agentic Markets(2026-12-03〜12-07 02:00 JST、Continuity 部門)用。開始前(12-02)に書いた。開始前からある物は本リポの 11-21 の調査(REPORT.md・replay_policies.py・measure.py ほか・データ、DATA_SHA256.txt)と、frontier.py とこの仕様だけ。以下で「作る」と書いた物はすべて大会中に作る。
 
@@ -165,7 +165,7 @@ ETHGlobal Agentic Markets(2026-12-03〜12-07 02:00 JST、Continuity 部門)用�
 
 ## 13. 決めていないこと
 
-- 作品の名前(hookpit は仮)と ENS の親の名前。
+- ENS の親の名前(作品名は hookpit に決定、12-02)。
 - live demo の置き場所。
 
 ## 14. v0 → v1 の変更(Codex r1)
