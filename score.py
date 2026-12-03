@@ -22,7 +22,7 @@ PIPS = 1_000_000
 CAP_PIPS = 100_000          # 1 件の手数料の上限 10%
 BENIGN_COUNTED_PIPS = 3_000  # 損をしていない側から点に数える手数料の上限 0.3%
 BURDEN_CAP = 0.01
-REL_BLOCK0, REL_T0 = 1_000_000, 1_800_000_000
+REL_BLOCK0, REL_T0 = 1_000, 1_800_000_000  # block は記録の block の順番で 1 つずつ(空いた block は掘らない)、時刻は記録どおり
 
 # 練習用 5 件(仕様 §3.1)。向きと桁は data/migr_*.json の currency0/1 と measure.py の読み方から
 PRACTICE = {
@@ -71,7 +71,11 @@ def fixture(name, hours=24):
     prev_sqrt = _migr_sqrt(meta["key"].split("_")[1][:10])
     prev_liq = sw[0]["liq"]  # 最初の swap の前の流動性 = 最初の swap の後の流動性(仕様 §6.3)
     out = []
+    blk_ord, last_n = -1, None
     for s in sw:
+        if s["n"] != last_n:
+            blk_ord += 1
+            last_n = s["n"]
         N = abs(s["uc"])
         pre = s["m5"] - s["feeRev"]
         edge = -pre
@@ -82,7 +86,7 @@ def fixture(name, hours=24):
         amount_in = -a0 if zero_for_one else -a1
         post_sqrt = _sqrt_x96(s["after"], meta)
         out.append(dict(
-            tx=s["tx"], n=s["n"] - n0 + REL_BLOCK0, t=int(round(s["t"] - t0)) + REL_T0,
+            tx=s["tx"], n=REL_BLOCK0 + blk_ord, t=int(round(s["t"] - t0)) + REL_T0,
             origin=(s.get("from") or "").lower(), router=s["router"].lower(),
             zeroForOne=zero_for_one, amountSpecified=-amount_in, delta0=a0, delta1=a1,
             pre_sqrt=prev_sqrt, pre_tick=_tick(prev_sqrt), pre_liq=prev_liq,

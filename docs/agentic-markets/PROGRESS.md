@@ -26,3 +26,26 @@ Newest last. Numbers come from `score.py` on the five practice pools (§3.1 of t
 - **The human baseline is flat 1%.** `tools/human_baseline.py` searched decaying fees `max(floor, f0·exp(−t/τ))` (f0 1–10%, τ 5 min–4 h, floor 0.1–1%). The best schedule that stays within the cap on all five pools is f0 = floor = 1%, which is flat 1%.
 - Launch-day trading is front-loaded in both count and volume, so any time-only schedule that starts high breaks the cap. To beat 1%, a hook has to use something other than time: sender, size or direction.
 - The room between the best in-cap baseline and the oracle is about 270 bp.
+
+### Replay on anvil (`contracts/`, `replay.py`), matching spec §6.4
+
+- `HookpitBase` (inherits liquidity-launcher v3.3.0 `InitializerHook`), `ReplayManager`, and three baseline hooks:
+  - `FlatFee`
+  - `DecayFee` (integer halving)
+  - `FlowFee`, which keeps state in storage and transient storage. It remembers the price after each swap that happened, and charges more from the second swap in the same transaction.
+- **Parity: 0 mismatches over all 41,756 practice swaps × 3 hooks.** Every fee and every came/dropped flag equals the Python reference (`score.simulate`). Scores agree to 0.01 bp.
+
+| Pool | Swaps | FlatFee 1% | DecayFee | FlowFee | Time per hook |
+|---|---|---|---|---|---|
+| Aztec | 5,880 | −221.01 | −160.84 | −253.79 | 13 s |
+| UMIA | 7,432 | −233.96 | −142.95 | −271.94 | 37–39 s |
+| wOCT | 2,882 | −140.90 | −107.87 | −179.42 | 8 s |
+| FOLD | 13,280 | −14.63 | +33.35 | −49.81 | 33–35 s |
+| BALANCE | 12,282 | −172.46 | −69.96 | −208.20 | 37–38 s |
+
+- **Speed: about 2 min 12 s per hook for all five pools** (the target is 20 min or less).
+- Bugs found and fixed while getting to parity (the scorer stops on any of these, and never blames the hook):
+  - JSON-RPC batches let anvil accept transactions concurrently, which reordered them inside a block. Transactions are now sent one by one, and every block is checked to hold them in the recorded order.
+  - With no block gas limit, the base fee kept rising. It is now reset to 0 every block, with a gas price of 0.
+  - Several transactions from one sender in the same block need explicit nonces.
+- Spec changes made during the event are listed in spec §18. The main one: block numbers advance by one per recorded block, because mining the real gaps on anvil was too slow. Hooks must measure time in seconds.

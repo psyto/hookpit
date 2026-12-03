@@ -222,3 +222,15 @@ ETHGlobal Agentic Markets(2026-12-03〜12-07 02:00 JST、Continuity 部門)用�
 | r4-3 5,000 件の打ち切り後の分母 | 条件は全量、採点は先頭 5,000 件で統一(§3.2) |
 | r4-4 hook が `Dropped` を出すと区別できない | hook の呼び出しを `try` で受けて `HookFailed` に変える(§6.1) |
 | r5(r4-1 の残り)block の中の tx の和が上限を超えうる | block の gas の上限を block ごとの必要ガスの最大値から決める、掘った後に全部入ったか確かめる(§6.2) |
+
+## 18. 大会中の変更(12-03〜、実装で分かったこと)
+
+| 日 | 変更 | 理由 |
+|---|---|---|
+| 12-03 | 試験の通貨に**ネイティブの ETH**(アドレス 0)を加える | v4 の新しいプールはネイティブ ETH と組むものが多い。WETH だけでは数え漏れる |
+| 12-03 | agent が書く関数は `_fee(PoolKey, SwapParams, sender)` と `_observe(PoolKey, SwapParams, BalanceDelta, sender)`(PoolKey を足す) | 土台の `_price(key)`・`_liquidity(key)` でプールの今の状態を読めるようにするため |
+| 12-03 | 土台は afterInitialize の権限も持ち、そこで `launchTime` を記録する | liquidity-launcher の `InitializerHook` の `_beforeInitialize` は view で、そこに書けない |
+| 12-03 | **block 番号は記録の block の順番で 1 つずつ進める**(始め 1,000)。空いた block は掘らない。時刻は記録どおり(同じ時刻の block もある) | anvil で 1,000,000 block を掘ると 120 秒を超え、5,000 block でも 23.6 秒かかり、掘るほど遅くなる。hook は時間を block の数ではなく秒で測る(お題に明記する) |
+| 12-03 | block の gas の上限は anvil の `--disable-block-gas-limit` で外す。毎 block で base fee を 0 に戻し、tx の手数料の値段も 0 | §6.2 の「データから上限を決める」と同じ目的をより単純に。上限を外すと base fee が上がり続けるので 0 に戻す |
+| 12-03 | 人の答え(上限内)は**一律 1%** | 時刻だけで決める減衰 max(floor, f0·exp(−t/τ)) を総当たりした結果、上限 1% を 5 件で守る最良は f0 = floor = 1% だった(tools/human_baseline.py) |
+| 12-03 | 照合用の減衰の hook(`DecayFee`)は exp でなく整数の半減(`F0 >> 経過/半減期`) | Solidity と Python で同じ整数の計算にして、1 件も違わないことを確かめるため |
