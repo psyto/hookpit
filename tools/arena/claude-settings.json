@@ -1,0 +1,19 @@
+{
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "autoAllowBashIfSandboxed": true,
+    "allowUnsandboxedCommands": false,
+    "network": { "allowedDomains": [] },
+    "filesystem": {
+      "denyRead": ["~/.config/fabrknt", "~/src", "~/.codex", "~/.claude/projects", "~/.testnet-keys", "~/.ssh"]
+    }
+  },
+  "permissions": {
+    "allow": ["Read", "Write", "Edit", "Glob", "Grep", "Bash"],
+    "deny": [
+      "Read(~/.config/fabrknt/**)", "Read(~/src/**)", "Read(~/.codex/**)", "Read(~/.claude/projects/**)",
+      "Read(~/.testnet-keys/**)", "Read(~/.ssh/**)", "WebFetch", "WebSearch", "mcp__*"
+    ]
+  }
+}
