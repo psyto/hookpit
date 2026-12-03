@@ -49,3 +49,23 @@ Newest last. Numbers come from `score.py` on the five practice pools (§3.1 of t
   - With no block gas limit, the base fee kept rising. It is now reset to 0 every block, with a gas price of 0.
   - Several transactions from one sender in the same block need explicit nonces.
 - Spec changes made during the event are listed in spec §18. The main one: block numbers advance by one per recorded block, because mining the real gaps on anvil was too slow. Hooks must measure time in seconds.
+
+### Sepolia: Uniswap's official launch with a hookpit hook (spec §8 smoke test)
+
+`contracts/script/LaunchSepolia.s.sol` does the run; `contracts/test/LaunchSepoliaFork.t.sol` runs the same flow on a Sepolia fork, and passes.
+
+| Step | Result on Sepolia |
+|---|---|
+| Hook (`FlatFee` 1% on `HookpitBase`) | `0x1fc3A1d83CEC8Fe53342Fa64c18E039bd922F0C0`. Its `authorized()` is LBPStrategy v3.3.0 `0x9543…2000` |
+| Launch: LiquidityLauncher `0x0000FffF…19C0` multicall, which creates token `HOOKPIT1` `0x8F59…E8B2` and starts the CCA `0x4612…Ae51` | tx `0xa827846e…` |
+| Two bids of 0.002 ETH | Both succeeded |
+| `migrate()`, block 12262621 | tx `0x3a5dd9f4…`. PoolManager `Initialize`: fee `0x800000` (dynamic), tickSpacing 60, **hooks = the hookpit hook** |
+| Test swap, block 12262623 | tx `0xf6ff41bc…`. PoolManager `Swap` reports **fee = 10000 pips (1%)**, the fee the hook returned |
+
+Costs: 0.0045 ETH for the bids and the swap. Gas was close to free.
+
+**Surprise: Sepolia charges far more gas for contract creation and new state than local simulation does.**
+- The hook deploy failed twice under forge's local estimates, at 1.1M and then 1.7M gas limit. Sepolia's own `eth_estimateGas` said 5.25M, against 0.76M locally.
+- The launch multicall used 41.7M gas, against 6.3M locally.
+- Sepolia (Geth v1.17.9) runs a newer fork than local forge does. Sepolia runs must use the node's estimate (`forge script --skip-simulation`).
+- An unused hook from the manual retry remains at `0x6c4B…b0C0`.

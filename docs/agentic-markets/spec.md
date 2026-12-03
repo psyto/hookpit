@@ -234,3 +234,4 @@ ETHGlobal Agentic Markets(2026-12-03〜12-07 02:00 JST、Continuity 部門)用�
 | 12-03 | block の gas の上限は anvil の `--disable-block-gas-limit` で外す。毎 block で base fee を 0 に戻し、tx の手数料の値段も 0 | §6.2 の「データから上限を決める」と同じ目的をより単純に。上限を外すと base fee が上がり続けるので 0 に戻す |
 | 12-03 | 人の答え(上限内)は**一律 1%** | 時刻だけで決める減衰 max(floor, f0·exp(−t/τ)) を総当たりした結果、上限 1% を 5 件で守る最良は f0 = floor = 1% だった(tools/human_baseline.py) |
 | 12-03 | 照合用の減衰の hook(`DecayFee`)は exp でなく整数の半減(`F0 >> 経過/半減期`) | Solidity と Python で同じ整数の計算にして、1 件も違わないことを確かめるため |
+| 12-03 | Sepolia への送信はノードの見積もり(`--skip-simulation`)を使う | Sepolia は手元の forge より新しい規則で、配備・新しい状態の料金が約 7 倍(hook の配備 0.76M → 5.17M、上場 6.3M → 41.7M gas)。手元の見積もりでは足りずに失敗した |

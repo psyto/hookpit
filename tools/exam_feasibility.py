@@ -8,7 +8,7 @@ Ethereum と Base の v4 プールのうち、§3.2 の条件を満たす件数�
 - 流動性: 1 時間後・6 時間後の直前の swap の L と sqrtPrice から、通貨側の仮想残高(全範囲とみなした量)を出す。
   集中した位置では実際より大きく出る。
 """
-import json, sys, time, os, datetime as dt
+import json, sys, time, os, datetime as dt, argparse
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import rpc
 
@@ -74,15 +74,20 @@ def s256(w):
     return v - (1 << 256) if v >> 255 else v
 
 
-def main(days=7):
+MODE = "A"
+
+
+def main(days=7, chains=("ethereum", "base"), only=None, out="data/exam_feasibility.json"):
     px = eth_usd()
     now = int(time.time())
     today = dt.datetime.now(dt.timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     day_list = [today - dt.timedelta(days=k) for k in range(days, 0, -1)]
     res = {"eth_usd": px, "run_at": now, "plans": PLANS, "days": {}}
-    for ch in ("ethereum", "base"):
+    for ch in chains:
         tip = rpc.bn(ch)
         for D in day_list:
+            if only and f"{D:%m-%d}" not in only:
+                continue
             d0 = int(D.timestamp())
             b0, b12, bend = block_at(ch, d0, tip), block_at(ch, d0 + 12 * 3600, tip), block_at(ch, d0 + 18 * 3600 + 300, tip)
             inits = get_logs(ch, [INIT], b0, b12 - 1)
@@ -91,14 +96,18 @@ def main(days=7):
                 c0, c1 = "0x" + l["topics"][2][26:], "0x" + l["topics"][3][26:]
                 w = words(l["data"])
                 fee, hooks = int(w[0], 16), "0x" + w[2][24:]
-                if hooks != ZERO or fee not in (500, 3000, 10000):
+                if MODE == "C":
+                    # 案 C: ReturnDelta の権限ビット(下位 4 ビット)を持つ hook だけ除く。動的手数料も可(実際の手数料は Swap に記録される)
+                    if int(hooks, 16) & 0xF:
+                        continue
+                elif hooks != ZERO or fee not in (500, 3000, 10000):
                     continue
                 k0, k1 = c0 in CUR[ch], c1 in CUR[ch]
                 if k0 == k1:
                     continue
                 cur, side = (c0, 0) if k0 else (c1, 1)
                 tok = c1 if k0 else c0
-                cands[l["topics"][1]] = dict(cur=cur, side=side, tok=tok, fee=fee, initBlock=int(l["blockNumber"], 16))
+                cands[l["topics"][1]] = dict(cur=cur, side=side, tok=tok, fee=fee, hooks=hooks, initBlock=int(l["blockNumber"], 16))
             print(f"{ch} {D:%m-%d}: inits {len(inits)}, hookless fixed-fee with currency {len(cands)}", flush=True)
             swaps = {}
             ids = list(cands)
@@ -132,7 +141,7 @@ def main(days=7):
                 b1h = block_at(ch, t_first + 3600, tip)
                 liq1 = next((r["virt"] for r in reversed(rows) if r["blk"] < b1h), 0)
                 liq6 = rows[-1]["virt"]
-                pools.append(dict(pid=pid, tok=c["tok"], cur=sym, fee=c["fee"], n=len(rows), vol=vol, liq1h=liq1, liq6h=liq6, rows=rows))
+                pools.append(dict(pid=pid, tok=c["tok"], cur=sym, fee=c["fee"], hooks=c.get("hooks"), n=len(rows), vol=vol, liq1h=liq1, liq6h=liq6, rows=rows))
             # 送り手は出来高の下限(案 B)を越えたプールだけ引く
             for p in pools:
                 if p["vol"] < PLANS["B"]["vol"] or min(p["liq1h"], p["liq6h"]) < PLANS["B"]["liq"]:
@@ -164,7 +173,7 @@ def main(days=7):
                 pools=[{k: v for k, v in p.items() if k != "rows"} for p in pools])
             print(f"   >=200 swaps in 6h: {len(pools)}  qualified A={out['A']} B={out['B']}", flush=True)
     os.makedirs("data", exist_ok=True)
-    json.dump(res, open("data/exam_feasibility.json", "w"), indent=1)
+    json.dump(res, open(out, "w"), indent=1)
     print("\nday         A(eth+base)  B(eth+base)")
     for d, v in res["days"].items():
         a = sum(v[c]["qualified"]["A"] for c in v)
@@ -173,4 +182,11 @@ def main(days=7):
 
 
 if __name__ == "__main__":
-    main()
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mode", default="A")
+    ap.add_argument("--chains", default="ethereum,base")
+    ap.add_argument("--only", default="")
+    ap.add_argument("--out", default="data/exam_feasibility.json")
+    a = ap.parse_args()
+    MODE = a.mode
+    main(chains=tuple(a.chains.split(",")), only=set(a.only.split(",")) if a.only else None, out=a.out)
