@@ -24,3 +24,7 @@ The last pre-event commit will be recorded by hash in the first amendment below,
 ## Amendments during the event
 
 (Appended during the event, newest last.)
+
+### A1 — 2026-12-03 18:27 JST (09:27 UTC): boundary
+
+The last pre-event commit is **`364c3e66b671f223bbb745a13ae9dfb48dbfcd24`** (committed 2026-12-02 18:10 JST). Nothing was committed between then and this amendment. Every commit after this one is event work.
