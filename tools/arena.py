@@ -184,7 +184,7 @@ def official_score(src_text, label):
     text = text.replace('"./HookpitBase.sol"', '"../HookpitBase.sol"')
     open(path, "w").write(text)
     errs = C.check_source(text)
-    r = subprocess.run(["forge", "build", "--quiet"], cwd=CONTRACTS, capture_output=True, text=True)
+    r = subprocess.run(["forge", "build", "--quiet", "--skip", "script", "--skip", "test"], cwd=CONTRACTS, capture_output=True, text=True)
     if r.returncode != 0:
         return dict(ok=False, errors=errs + ["does not compile: " + (r.stderr + r.stdout)[-1500:]])
     art = json.load(open(os.path.join(CONTRACTS, "out", f"{cname}.sol", f"{cname}.json")))

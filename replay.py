@@ -39,7 +39,7 @@ class Anvil:
         s = socket.socket(); s.bind(("127.0.0.1", 0)); self.port = port or s.getsockname()[1]; s.close()
         self.p = subprocess.Popen(["anvil", "--port", str(self.port), "--no-mining", "--order", "fifo",
                                    "--disable-block-gas-limit", "--disable-code-size-limit",
-                                   "--block-base-fee-per-gas", "0", "--gas-price", "0", "--silent",
+                                   "--block-base-fee-per-gas", "0", "--gas-price", "0", "--silent", "--prune-history",
                                    "--timestamp", str(S.REL_T0 - 100)],
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.url = f"http://127.0.0.1:{self.port}"
