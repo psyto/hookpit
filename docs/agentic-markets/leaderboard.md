@@ -1,0 +1,8 @@
+# Practice leaderboard (5 practice pools, protection score in bp; higher is better)
+
+Baselines: oracle +112.5 (upper bound), flat 1% −156.6, flat 0.3% −193.3.
+
+| Generation | Agent | Score | Within cap |
+|---|---|---|---|
+| g0 | claude | -137.01 | yes |
+| g0 | codex | -98.56 | yes |

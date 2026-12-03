@@ -274,7 +274,8 @@ def serve(poll=5):
 
 PROMPT = ("Read BRIEF.md in the current directory and follow it. You have about {minutes} minutes. Work on your own: "
           "there is no one to answer questions. Write your hook in src/Hook.sol, get it scored as BRIEF.md explains, "
-          "improve it, and stop when you are done or the time is nearly up. Your final answer is src/Hook.sol when you stop.")
+          "improve it, and keep improving until the time is nearly up: use the time to beat the other contestant and the scores in BRIEF.md. "
+          "Your final answer is src/Hook.sol when you stop.")
 
 
 def run_agent(agent, gen, minutes):
