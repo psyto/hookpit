@@ -1,0 +1,11 @@
+;; sandbox-exec profile for the Claude Code contestant (spec §19.2, §20.1-20.2).
+;; HOME is substituted by tools/arena.py. Everything is allowed except reading or writing the organizer's secrets and records.
+(version 1)
+(allow default)
+(deny file-read* file-write*
+  (subpath "HOME/.config/fabrknt")
+  (subpath "HOME/src")
+  (subpath "HOME/.claude/projects")
+  (subpath "HOME/.codex")
+  (subpath "HOME/.testnet-keys")
+  (subpath "HOME/.ssh"))

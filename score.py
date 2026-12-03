@@ -60,15 +60,18 @@ def _tick(sqrt_x96):
     return math.floor(math.log(p) / math.log(1.0001)) if p > 0 else 0
 
 
-def fixture(name, hours=24):
-    """練習用 1 件を、hook に見せる形の記録の列にする(仕様 §6.3)。"""
-    meta = PRACTICE[name]
+def fixture(name, hours=24, chain=None, pid10=None):
+    """1 件を、hook に見せる形の記録の列にする(仕様 §6.3)。練習用は名前で、試験用は chain と pid10 で指定する。
+    向きと桁は移行の記録から決める(meta_from_records)。"""
+    if chain is None:
+        chain, pid10 = PRACTICE[name]["key"].split("_")
+    meta = meta_from_records(chain, pid10)
     sw = json.load(open(glob.glob(os.path.join(DATA, f"swaps_{meta['key']}.json"))[0]))
     sw.sort(key=lambda s: (s["n"], s["i"]))
     t0, n0 = sw[0]["t"], sw[0]["n"]
     sw = [s for s in sw if s["t"] - t0 <= hours * 3600 and s.get("m5") is not None]
-    lp = _lp_meta()[meta["key"].split("_")[1][:10]]
-    prev_sqrt = _migr_sqrt(meta["key"].split("_")[1][:10])
+    lp = _lp_meta().get(pid10, {})   # USD 換算の表示用だけ。無ければ 1(点は bp なので影響しない)
+    prev_sqrt = meta["P0sqrt"]
     prev_liq = sw[0]["liq"]  # 最初の swap の前の流動性 = 最初の swap の後の流動性(仕様 §6.3)
     out = []
     blk_ord, last_n = -1, None
@@ -92,10 +95,40 @@ def fixture(name, hours=24):
             pre_sqrt=prev_sqrt, pre_tick=_tick(prev_sqrt), pre_liq=prev_liq,
             post_sqrt=post_sqrt, post_tick=_tick(post_sqrt), post_liq=s["liq"],
             N=N, pre=pre, E=int(round(edge * SCALE)), Nn=int(round(N * SCALE)),
-            recorded_fee_pips=int(round(s["fee"] * PIPS)), usdper=lp["usdper"],
+            recorded_fee_pips=int(round(s["fee"] * PIPS)), usdper=lp.get("usdper", 1.0),
         ))
         prev_sqrt, prev_liq = post_sqrt, s["liq"]
     return out
+
+
+def migr_record(chain, pid10):
+    """data/migr_<chain>.json(と .v1)から、そのプールの移行の記録と CCA の情報を返す。"""
+    for f in sorted(glob.glob(os.path.join(DATA, f"migr_{chain}*.json"))):
+        d = json.load(open(f))
+        for x in (d if isinstance(d, list) else d.values()):
+            m = x.get("migr", x) if isinstance(x, dict) else None
+            if isinstance(m, dict) and (m.get("poolId") or "")[:10] == pid10:
+                return x, m
+    raise KeyError(f"{chain} {pid10}: no migration record")
+
+
+# 仮想トークン(Aztec の VAZT)など、移行先のプールのトークンが CCA のトークンと違うときの実際の桁(measure.py は RPC で読んだ)
+REAL_TOKEN_DECIMALS = {"0xa27ec0006e59f245217ff08cd52a7e8b169e62d2": 18}
+
+
+def meta_from_records(chain, pid10):
+    """向き(tokIs0)と桁(dt, dc)を、移行の記録から measure.py と同じ規則で決める。決め打ちしない。"""
+    a, m = migr_record(chain, pid10)
+    tok, cur = (a.get("token") or "").lower(), (a.get("currency") or "").lower()
+    c0, c1 = m["currency0"].lower(), m["currency1"].lower()
+    tok_is0 = (c1 == cur) if cur in (c0, c1) else (c0 == tok)
+    dt, dc = a.get("tokDec") or 18, a.get("curDec") or 18
+    if tok not in (c0, c1):
+        real = c0 if tok_is0 else c1
+        if real not in REAL_TOKEN_DECIMALS:
+            raise KeyError(f"{chain} {pid10}: real token {real} decimals unknown")
+        dt = REAL_TOKEN_DECIMALS[real]
+    return dict(key=f"{chain}_{pid10}", tokIs0=tok_is0, dt=dt, dc=dc, P0sqrt=int(m["sqrtPriceX96"]))
 
 
 def dropped(rec, f_pips):
