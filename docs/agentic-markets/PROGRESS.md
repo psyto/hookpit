@@ -69,3 +69,18 @@ Costs: 0.0045 ETH for the bids and the swap. Gas was close to free.
 - The launch multicall used 41.7M gas, against 6.3M locally.
 - Sepolia (Geth v1.17.9) runs a newer fork than local forge does. Sepolia runs must use the node's estimate (`forge script --skip-simulation`).
 - An unused hook from the manual retry remains at `0x6c4B…b0C0`.
+
+### The final exam had to change (spec §19)
+
+- `tools/exam_feasibility.py` counted the spec §3.2 exam conditions (hookless, fixed fee, floor A) over the last 7 days on Ethereum and Base. **Only 1 pool qualified in 7 days.**
+  - Floor B also gave 1.
+  - Allowing any hook without ReturnDelta bits gave 0–1 per day.
+  - A burst of 1,998 hookless Base pools on 12-02 had no pool with 200 swaps in 6 hours.
+  - Launch-day flow now goes almost entirely to launchpad hooks that take their own fees through ReturnDelta.
+- Decision (the author's): the ranking now comes from a **sealed draw of 5 historical launch days**.
+  - Candidates are launches from the 60 days before the freeze that have no ReturnDelta hook, no fee above 10% and zero protocol fee.
+  - The list of candidates is built only after the freeze.
+  - The draw mixes the sealed seed with the first Ethereum mainnet block hash after 2026-12-05 00:00 UTC, which no one can know before the freeze.
+  - Agents run without network access, and submissions are checked for data tables and fingerprinting.
+  - The 12-05 future window stays as an unranked showcase.
+- Codex reviewed the change three times. r7 raised 5 findings, r8 left 2 partly open, and **r9 approved**.
