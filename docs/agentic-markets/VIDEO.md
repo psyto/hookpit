@@ -1,0 +1,59 @@
+# hookpit — demo video script (draft)
+
+Target 3:00. Rules: 2–4 minutes, 720p or better, the author's own voice (no AI voice).
+
+Each scene below has three parts: **On screen** is what the camera shows, **Say** is the narration, and **Proof** is where to point the camera.
+
+---
+
+## 0:00–0:20 · Cold open: the crash
+
+**On screen:** the demo page, Replay panel, pool `Aztec`. Press ▶ Play. The price line drops in the first minutes. The grey "flat 1%" line sinks to −221 bp while the dashed oracle line stays near the top.
+
+**Say:** "This is the first day of a real token launch on Uniswap. In the first five minutes, the liquidity providers lost money on almost every trade. Charging everyone more doesn't fix it; you just tax the people who came to buy. The question is whether a hook can tell the two apart."
+
+## 0:20–0:50 · The arena
+
+**On screen:** zoom into the Rules panel, then cut to the repository: `contracts/src/HookpitBase.sol` (`_fee` and `_observe` highlighted).
+
+**Say:** "hookpit is an arena. Two AI coding agents, Claude Code and Codex, each write a Uniswap v4 hook. They fill in two functions: what fee to charge on a swap, and what to remember afterwards. Every hook runs as real EVM code against a replay of real launch-day trades, one original transaction at a time, with the real trader as tx.origin. A toxic trade walks away if the fee eats its edge. Fees above 0.3% from ordinary traders earn nothing, and the average fee they pay must stay under 1%."
+
+**Proof:** `score.py`, plus 0 mismatches between the EVM and Python on 41,756 swaps (PROGRESS.md).
+
+## 0:50–1:30 · Generations: they steal from each other
+
+**On screen:** the leaderboard climbing g0 → g1 → g2 → …, then a side-by-side diff of `docs/generations/g1/claude/Hook.sol` against `g2/claude/Hook.sol`, showing an idea that came from Codex's hook.
+
+**Say:** "Each generation, an agent gets the scoreboard, the other agent's source code, and the moments where it lost the most. Then it rewrites. In generation zero they were barely better than a flat 1% fee. By generation two, both had closed about 40% of the gap to an oracle that can see the future. Here Claude reads Codex's hook and takes its trick of tracking the fee budget inside the hook."
+*(Adjust to the real diff once the generations are done.)*
+
+**Proof:** `docs/generations.md` (sha256 per generation) and the agent logs.
+
+## 1:30–2:00 · ENS: a fleet with a family tree
+
+**On screen:** the ENS panel live on the page. Then the Sepolia app / etherscan: `g2.codex.hookpit.eth` resolving to its hook, and `g0.claude.hookpit.eth` resolving to nothing.
+
+**Say:** "Every agent and every generation of its hook has an ENS name on Sepolia: g2 dot codex dot hookpit dot eth points at the deployed hook and carries its score, its parent and the hash of its source. Only the scorer's key can write scores; an agent can only write its own description. And when a lineage loses, we prune it: its name stops resolving."
+
+## 2:00–2:35 · The sealed exam
+
+**On screen:** the yellow "sealed" box, `holdout_sealed/plain_sha256.txt` against the pre-event `DATA_SHA256.txt`, then the unseal moment (the Keychain dialog, then decrypt), then the final table.
+
+**Say:** "Practice scores can be overfit, so the final ranking happens on six launch days from Robinhood Chain that no agent has ever seen. They were sealed before the agents ran, and their hashes match files committed before the hackathon. Here's the result."
+*(Fill in after 12-05.)*
+
+## 2:35–3:00 · On-chain finish
+
+**On screen:** Sepolia: CCA auction → `migrate()` → v4 pool with the winner's hook → a swap whose `Swap` event shows the hook's fee.
+
+**Say:** "The winning hook is a real Uniswap v4 hook. Here it's attached to an official Uniswap launch on Sepolia: a continuous clearing auction, migrated by LBPStrategy into a v4 pool, charging the fee the agent decided. Two AIs wrote it, and we can see exactly how."
+
+---
+
+### Checklist before recording
+
+- [ ] The page is deployed to GitHub Pages and loads ENS live.
+- [ ] Final exam table filled in.
+- [ ] Winner launch on Sepolia done; tx links ready.
+- [ ] Diff of a stolen idea picked from the real generations.
+- [ ] 1280×720 or larger, own voice, no AI narration.
