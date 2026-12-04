@@ -48,3 +48,11 @@ All are recorded in the spec (§18–§20), and each was reviewed by Codex befor
 - The sandbox blocks the network for tools the agent runs. An MCP connector runs outside that sandbox, so it was a channel the sandbox did not cover.
 - **It was not used.** Across every Claude Code agent log (g0–g6, including the voided g1 runs and the resumed parts), there are **0 calls** to any `mcp__*` tool. Check: `grep -o '"name":"mcp__[^"]*"' docs/generations/g*/claude/agent*.log` returns nothing.
 - No generation is rerun. The final exam uses the g6 hooks as they are.
+
+### A4 — 2026-12-04: what the Codex agent read outside its workspace
+
+Codex's sandbox can read the whole disk (spec §20.1), so we counted what it actually touched, from every Codex agent log (g0–g6, voided runs included).
+- **The organizer's repo, the other agent's workspace, conversation logs and the sealed data: 0 reads.** Mentions of `src/hookpit`, `hookpit-arena/claude`, `.codex/sessions`, `.claude/projects` and `robinhood` are all 0. Four mentions of "holdout" in g4 are Codex's own cross-validation over the practice pools.
+- **Claude Code's scratch files: names listed once, never opened.** In g4, Codex ran `rg --files -g AGENTS.md -g '*.py' . /tmp`. The output listed 21 script names in `/tmp/claude-502/w/`, which Claude Code had left there in g1. No later command opens any of them.
+- **Codex kept its own tools in `/tmp` across generations.** Its training scripts and feature extractors (`/tmp/g1sim.cpp`, `/tmp/g4*`, `/tmp/g5/…`) persisted, and later generations reused them. Claude Code's sandbox gave it a persistent scratch folder too, and it used one in g1. Neither agent got the other's results through this path. We list it because it is a channel between generations that the brief did not name.
+- In g6, Codex read its own g5 workspace's log (`~/hookpit-arena/codex/g5/agent.log`). That is its own lineage, which the brief hands it anyway.
