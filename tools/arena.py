@@ -307,8 +307,37 @@ def generation(gen, minutes):
     results = {}
     for a in AGENTS:
         results[a] = score_ws(a, gen, final=True)
+        if not results[a].get("ok"):
+            fb = fallback(a, gen)
+            if fb:
+                results[a] = fb
     record(gen, runs, results)
     return results
+
+
+def fallback(agent, gen):
+    """最後の src/Hook.sol が失格なら、その世代で公式の採点を通った最後の提出をその世代の答えにする(両 agent 共通の規則)。
+    壊れた最後の版は src/Hook.broken.sol に残す。"""
+    d = ws(agent, gen)
+    last = os.path.join(d, "score.result.json")
+    if not os.path.exists(last):
+        return None
+    r = json.load(open(last))
+    if not r.get("ok"):
+        return None
+    arch = os.path.join(HERE, "contracts", "entries-archive", f"H_{agent}_g{gen}_{r['sha256'][:8]}.sol")
+    if not os.path.exists(arch):
+        return None
+    src = re.sub(rf"\bcontract\s+H_{agent}_g{gen}_{r['sha256'][:8]}\b", "contract Hook", open(arch).read(), count=1).replace('"../HookpitBase.sol"', '"./HookpitBase.sol"')
+    if hashlib.sha256(src.encode()).hexdigest() != r["sha256"]:
+        return None
+    shutil.copy(os.path.join(d, "src", "Hook.sol"), os.path.join(d, "src", "Hook.broken.sol"))
+    open(os.path.join(d, "src", "Hook.sol"), "w").write(src)
+    res = score_ws(agent, gen, final=True)
+    res["fallback"] = True
+    json.dump(res, open(os.path.join(d, "final.result.json"), "w"), indent=1, default=str)
+    open(os.path.join(d, "final.result.md"), "a").write("\n(Fallback: the final src/Hook.sol did not compile; this is the last officially scored submission of the generation.)\n")
+    return res
 
 
 def record(gen, runs, results):
@@ -325,7 +354,7 @@ def record(gen, runs, results):
             if os.path.exists(os.path.join(d, f)):
                 shutil.copy(os.path.join(d, f), os.path.join(ad, f))
         shutil.copy(os.path.join(d, "src", "Hook.sol"), os.path.join(ad, "Hook.sol"))
-        sc = f"{res['avg_bp']:.2f}" if res.get("ok") else "disqualified"
+        sc = (f"{res['avg_bp']:.2f}" + (" (fallback)" if res.get("fallback") else "")) if res.get("ok") else "disqualified"
         lines.append(f"| {a} | `{res['sha256']}` | {sc} | {'yes' if res.get('ranked') else 'no'} | {run['minutes']} | {run['rc']} |")
     gm = os.path.join(HERE, "docs", "generations.md")
     if not os.path.exists(gm):

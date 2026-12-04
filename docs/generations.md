@@ -34,3 +34,12 @@ The second attempt was also broken by the scorer: it built every past submission
 |---|---|---|---|---|---|
 | claude | `2113c917cebd41e1983db106d906c762912d0b9da8476f420b2db003bcdb11cf` | -87.37 | yes | 27.2 | 0 |
 | codex | `01114f7eb2c0c0c36304690e8c11ff40f20fe29f30822b77b30b10e9fc2a77f4` | -52.14 | yes | 56.4 | 0 |
+
+## Generation 2 (2026-12-04 11:04 JST)
+
+| Agent | Hook sha256 | Practice score (bp) | Within cap | Minutes | Exit |
+|---|---|---|---|---|---|
+| claude | `a355d6bcb3501329359acd994725649869c46bffbce210874ba9226d9a7d2cc3` | -42.00 | yes | 27.1 | 0 |
+| codex | `689fae498cf657f52bcc286912e5a2dbb053f39f6496f2246e5cab0ea579a0f8` | -48.05 (fallback) | yes | 26.8 | 1 |
+
+Generation 2, Codex: its run ended on an OpenAI usage limit while `src/Hook.sol` was half-edited, so it did not compile (the broken version is kept as `Hook.broken.sol`). A rule added on 2026-12-04, which applies to both agents from now on: if the final hook is disqualified, the generation's answer is the last submission that passed official scoring in that generation. For Codex g2 that is the 10:58 submission (sha256 above).
