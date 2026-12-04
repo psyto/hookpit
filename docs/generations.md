@@ -27,3 +27,10 @@ This run was broken by the organizer's side, not by the agents: an unrelated dra
 | codex | `4da6237fc92ff2b253dda467816151d358048c78b1c37bc26be1cc7c1425e8c8` | disqualified | no | 15.5 | 1 |
 
 The second attempt was also broken by the scorer: it built every past submission together, and one intermediate Codex submission did not compile (stack too deep), so every later score failed to compile. The scorer now builds only the submitted file, and a submission that does not compile is removed so it cannot affect others (verified: Codex's generation 0 hook re-scores to −98.56 bp; a non-compiling file fails alone). Codex also stopped once on an OpenAI "model at capacity" error. Records: `docs/generations/g1-invalid-b/`. Generation 1 runs a third time.
+
+## Generation 1 (2026-12-04 10:32 JST)
+
+| Agent | Hook sha256 | Practice score (bp) | Within cap | Minutes | Exit |
+|---|---|---|---|---|---|
+| claude | `2113c917cebd41e1983db106d906c762912d0b9da8476f420b2db003bcdb11cf` | -87.37 | yes | 27.2 | 0 |
+| codex | `01114f7eb2c0c0c36304690e8c11ff40f20fe29f30822b77b30b10e9fc2a77f4` | -52.14 | yes | 56.4 | 0 |
