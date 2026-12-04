@@ -320,7 +320,7 @@ ETHGlobal Agentic Markets(2026-12-03〜12-07 02:00 JST、Continuity 部門)用�
 
 ### 20.2 Codex r11 を受けた直し(12-03)
 
-- **鍵はキーチェーンへ**: 鍵のファイルを macOS のキーチェーン(項目 `hookpit-holdout-key`、アカウント `hookpit`)に、どのアプリにも無断の読み取りを許さない設定(`-T ""`)で移し、ファイルは消した。読み出すには画面の許可ダイアログでの承認が要る。鍵のファイル(64 桁の 16 進 + 改行なし)の sha256 は `3de3acd7e455b6a696cfd5b74261573f3292b55339c700cc77917cda77121815`。封印を解くとき、キーチェーンから出した鍵がこれと一致することを確かめる。万一鍵を失っても、Robinhood の初日の swap はチェーンから measure.py で取り直せ、開始前の `DATA_SHA256.txt` で同じものか確かめられる。
+- **鍵はキーチェーンへ**: 鍵のファイルを macOS のキーチェーン(項目 `hookpit-holdout-key`、アカウント `hookpit`)に、どのアプリにも無断の読み取りを許さない設定(`-T ""`)で移し、ファイルは消した。読み出すには画面の許可ダイアログでの承認が要る。鍵のファイル(`openssl rand -hex 32` の出力 = 64 桁の 16 進 + 改行。キーチェーンには改行を除いて入れた)の sha256 は `3de3acd7e455b6a696cfd5b74261573f3292b55339c700cc77917cda77121815`。封印を解くとき、キーチェーンから出した鍵がこれと一致することを確かめる。万一鍵を失っても、Robinhood の初日の swap はチェーンから measure.py で取り直せ、開始前の `DATA_SHA256.txt` で同じものか確かめられる。
 - **Codex の sandbox は入れ子にできない**: `sandbox-exec` の中で Codex を動かすと、Codex が自分の sandbox を作れずコマンドが動かない(`sandbox_apply: Operation not permitted`)。Codex は自分の sandbox(`--sandbox workspace-write`)だけで動かす。12-03 に確かめた: その中ではインターネット(curl の終了コード 6)にも localhost(同 7)にも出られない。読み取りは全体にできるので、鍵は上のとおりファイルに置かない。Codex の agent には専用の `CODEX_HOME` を使わせる。
 - **主催者の Codex の会話**(r11): `~/.codex/sessions` に Robinhood のプール ID が出てくるファイルが 11 件あるが、取引ごとの答え(`m5` の値)は 0 件だった(12-03 に件数だけ数えた)。中身はファイルの一覧・仕様・レビュー。Claude Code の agent の sandbox では `~/.codex` も読めなくする。
 - **採点は sandbox の外の採点係が行う**: agent は作業場所に hook を書き、採点の依頼のファイルを置く。sandbox の外で動く採点係(`tools/arena.py`)が検査(`tools/check_hook.py`)と公式の再生(anvil、練習用 5 件)を行い、結果を作業場所に書き戻す。採点係が agent から受け取るのは hook のソースだけ。

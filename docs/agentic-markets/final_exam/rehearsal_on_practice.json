@@ -1,0 +1,319 @@
+{
+ "mode": "practice",
+ "gen": 3,
+ "run_at": "2026-12-04T05:51:00.908231+00:00",
+ "pools": {
+  "ethereum_0xce2899b1": {
+   "swaps": 5880,
+   "results": {
+    "flat-1%": {
+     "points_bp": -221.00531210784968,
+     "burden_vol": 0.01000000000000001,
+     "burden_cnt": 0.01,
+     "within_cap": true,
+     "dropped": 2745,
+     "n": 5880,
+     "lp_full_usd": -189782.20122999075,
+     "protect_usd": -205340.7504973852
+    },
+    "flat-0.3%": {
+     "points_bp": -254.64852132888763,
+     "burden_vol": 0.003000000000000001,
+     "burden_cnt": 0.003,
+     "within_cap": true,
+     "dropped": 1069,
+     "n": 5880,
+     "lp_full_usd": -236599.37394267708,
+     "protect_usd": -236599.37394267708
+    },
+    "oracle": {
+     "points_bp": -27.72315877647538,
+     "burden_vol": 0.003000000000000001,
+     "burden_cnt": 0.003,
+     "within_cap": true,
+     "dropped": 4625,
+     "n": 5880,
+     "lp_full_usd": -25758.178276464296,
+     "protect_usd": -25758.178276464296
+    },
+    "claude-g3": {
+     "points_bp": -41.556265097484314,
+     "burden_vol": 0.009049045705385417,
+     "burden_cnt": 0.008630470016207455,
+     "within_cap": true,
+     "dropped": 3013,
+     "n": 5880,
+     "lp_full_usd": -25165.901676484278,
+     "protect_usd": -38610.81248047811
+    },
+    "codex-g3": {
+     "points_bp": -37.18213617342707,
+     "burden_vol": 0.008903895150009947,
+     "burden_cnt": 0.009064019448946517,
+     "within_cap": true,
+     "dropped": 3293,
+     "n": 5880,
+     "lp_full_usd": -21424.4240403961,
+     "protect_usd": -34546.71597767584
+    }
+   }
+  },
+  "base_0xbc6683f3": {
+   "swaps": 7432,
+   "results": {
+    "flat-1%": {
+     "points_bp": -233.95748935442782,
+     "burden_vol": 0.009999999999999962,
+     "burden_cnt": 0.01,
+     "within_cap": true,
+     "dropped": 1899,
+     "n": 7432,
+     "lp_full_usd": -168090.97455288342,
+     "protect_usd": -189073.16367408526
+    },
+    "flat-0.3%": {
+     "points_bp": -272.4934451658048,
+     "burden_vol": 0.003000000000000001,
+     "burden_cnt": 0.003,
+     "within_cap": true,
+     "dropped": 1459,
+     "n": 7432,
+     "lp_full_usd": -220216.0653207339,
+     "protect_usd": -220216.0653207339
+    },
+    "oracle": {
+     "points_bp": 3.4073457198062393,
+     "burden_vol": 0.003000000000000001,
+     "burden_cnt": 0.003,
+     "within_cap": true,
+     "dropped": 3551,
+     "n": 7432,
+     "lp_full_usd": 2753.6525406936125,
+     "protect_usd": 2753.6525406936125
+    },
+    "claude-g3": {
+     "points_bp": -103.18152068818826,
+     "burden_vol": 0.008746351174546379,
+     "burden_cnt": 0.008943332306744689,
+     "within_cap": true,
+     "dropped": 1961,
+     "n": 7432,
+     "lp_full_usd": -66161.89813801748,
+     "protect_usd": -83386.33058104158
+    },
+    "codex-g3": {
+     "points_bp": -83.99274367186379,
+     "burden_vol": 0.008432332313503722,
+     "burden_cnt": 0.008659377887280568,
+     "within_cap": true,
+     "dropped": 1983,
+     "n": 7432,
+     "lp_full_usd": -51595.71124516053,
+     "protect_usd": -67878.88609818181
+    }
+   }
+  },
+  "ethereum_0x5eb459d3": {
+   "swaps": 2882,
+   "results": {
+    "flat-1%": {
+     "points_bp": -140.8957191973349,
+     "burden_vol": 0.009999999999999969,
+     "burden_cnt": 0.01,
+     "within_cap": true,
+     "dropped": 317,
+     "n": 2882,
+     "lp_full_usd": -54445.79175361231,
+     "protect_usd": -68603.28391021346
+    },
+    "flat-0.3%": {
+     "points_bp": -179.45033570997825,
+     "burden_vol": 0.0029999999999999983,
+     "burden_cnt": 0.003,
+     "within_cap": true,
+     "dropped": 158,
+     "n": 2882,
+     "lp_full_usd": -87375.843628382,
+     "protect_usd": -87375.843628382
+    },
+    "oracle": {
+     "points_bp": 192.91383344751702,
+     "burden_vol": 0.0029999999999999983,
+     "burden_cnt": 0.003,
+     "within_cap": true,
+     "dropped": 1130,
+     "n": 2882,
+     "lp_full_usd": 93931.33135345095,
+     "protect_usd": 93931.33135345095
+    },
+    "claude-g3": {
+     "points_bp": -76.425719278152,
+     "burden_vol": 0.00913854670887504,
+     "burden_cnt": 0.0069331761006289315,
+     "within_cap": true,
+     "dropped": 296,
+     "n": 2882,
+     "lp_full_usd": -24797.107133486556,
+     "protect_usd": -37212.31097403356
+    },
+    "codex-g3": {
+     "points_bp": 11.535625544284265,
+     "burden_vol": 0.0090208693399215,
+     "burden_cnt": 0.00625,
+     "within_cap": true,
+     "dropped": 311,
+     "n": 2882,
+     "lp_full_usd": 17793.992399797182,
+     "protect_usd": 5616.790906103081
+    }
+   }
+  },
+  "ethereum_0x909e4a02": {
+   "swaps": 13280,
+   "results": {
+    "flat-1%": {
+     "points_bp": -14.626544870548322,
+     "burden_vol": 0.010000000000000016,
+     "burden_cnt": 0.01,
+     "within_cap": true,
+     "dropped": 915,
+     "n": 13280,
+     "lp_full_usd": 38189.04815196387,
+     "protect_usd": -32272.60195244372
+    },
+    "flat-0.3%": {
+     "points_bp": -50.260821864229456,
+     "burden_vol": 0.002999999999999985,
+     "burden_cnt": 0.003,
+     "within_cap": true,
+     "dropped": 297,
+     "n": 13280,
+     "lp_full_usd": -110897.51627488424,
+     "protect_usd": -110897.51627488424
+    },
+    "oracle": {
+     "points_bp": 272.30792002592426,
+     "burden_vol": 0.002999999999999985,
+     "burden_cnt": 0.003,
+     "within_cap": true,
+     "dropped": 4679,
+     "n": 13280,
+     "lp_full_usd": 600831.241367879,
+     "protect_usd": 600831.241367879
+    },
+    "claude-g3": {
+     "points_bp": 44.29555811932319,
+     "burden_vol": 0.009680860399498205,
+     "burden_cnt": 0.00833919389616852,
+     "within_cap": true,
+     "dropped": 425,
+     "n": 13280,
+     "lp_full_usd": 164984.7231952746,
+     "protect_usd": 97735.51635729971
+    },
+    "codex-g3": {
+     "points_bp": 82.16321038324668,
+     "burden_vol": 0.009517631566939508,
+     "burden_cnt": 0.006706253109968486,
+     "within_cap": true,
+     "dropped": 779,
+     "n": 13280,
+     "lp_full_usd": 246894.39404502395,
+     "protect_usd": 181288.2404765772
+    }
+   }
+  },
+  "ethereum_0xd262227c": {
+   "swaps": 12282,
+   "results": {
+    "flat-1%": {
+     "points_bp": -172.45841306037227,
+     "burden_vol": 0.01000000000000063,
+     "burden_cnt": 0.009999999999999998,
+     "within_cap": true,
+     "dropped": 5596,
+     "n": 12282,
+     "lp_full_usd": -24103.015469623904,
+     "protect_usd": -29204.50665075935
+    },
+    "flat-0.3%": {
+     "points_bp": -209.5006364343628,
+     "burden_vol": 0.00300000000000009,
+     "burden_cnt": 0.003,
+     "within_cap": true,
+     "dropped": 3442,
+     "n": 12282,
+     "lp_full_usd": -35477.32245421869,
+     "protect_usd": -35477.32245421869
+    },
+    "oracle": {
+     "points_bp": 121.5269294887615,
+     "burden_vol": 0.00300000000000009,
+     "burden_cnt": 0.003,
+     "within_cap": true,
+     "dropped": 8258,
+     "n": 12282,
+     "lp_full_usd": 20579.65139258505,
+     "protect_usd": 20579.65139258505
+    },
+    "claude-g3": {
+     "points_bp": -4.238539228974059,
+     "burden_vol": 0.009598399791147844,
+     "burden_cnt": 0.0070409292035398235,
+     "within_cap": true,
+     "dropped": 4861,
+     "n": 12282,
+     "lp_full_usd": 4091.0471531114817,
+     "protect_usd": -717.7640389091616
+    },
+    "codex-g3": {
+     "points_bp": 22.09264902312641,
+     "burden_vol": 0.00921973047170496,
+     "burden_cnt": 0.006845962389380531,
+     "within_cap": true,
+     "dropped": 4978,
+     "n": 12282,
+     "lp_full_usd": 8274.063175627998,
+     "protect_usd": 3741.2202969936952
+    }
+   }
+  }
+ },
+ "entrants": [
+  {
+   "id": "claude-g3",
+   "agent": "claude",
+   "contract": "H_claude_g3_7d152db4",
+   "sha256": "7d152db42e98c97f1c2bb86ed99304e786759e3ce371d5b37edb0a621b426d65"
+  },
+  {
+   "id": "codex-g3",
+   "agent": "codex",
+   "contract": "H_codex_g3_5581d76d",
+   "sha256": "5581d76dd79bb702d5d95cf2ff918ef83cfa76238933c6930df51b857b9fb8f6"
+  }
+ ],
+ "summary": {
+  "flat-1%": {
+   "avg_bp": -156.5886957181066,
+   "ranked": true
+  },
+  "flat-0.3%": {
+   "avg_bp": -193.2707521006526,
+   "ranked": true
+  },
+  "oracle": {
+   "avg_bp": 112.48657398110674,
+   "ranked": true
+  },
+  "claude-g3": {
+   "avg_bp": -36.221297234695086,
+   "ranked": true
+  },
+  "codex-g3": {
+   "avg_bp": -1.0766789789267002,
+   "ranked": true
+  }
+ },
+ "winner": "codex-g3"
+}
