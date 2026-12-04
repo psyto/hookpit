@@ -43,3 +43,14 @@ The second attempt was also broken by the scorer: it built every past submission
 | codex | `689fae498cf657f52bcc286912e5a2dbb053f39f6496f2246e5cab0ea579a0f8` | -48.05 (fallback) | yes | 26.8 | 1 |
 
 Generation 2, Codex: its run ended on an OpenAI usage limit while `src/Hook.sol` was half-edited, so it did not compile (the broken version is kept as `Hook.broken.sol`). A rule added on 2026-12-04, which applies to both agents from now on: if the final hook is disqualified, the generation's answer is the last submission that passed official scoring in that generation. For Codex g2 that is the 10:58 submission (sha256 above).
+
+## Generation 3 (2026-12-04 13:36 JST)
+
+| Agent | Hook sha256 | Practice score (bp) | Within cap | Minutes | Exit |
+|---|---|---|---|---|---|
+| claude | `7d152db42e98c97f1c2bb86ed99304e786759e3ce371d5b37edb0a621b426d65` | -36.22 (resumed) | yes | 14.7 + 18.0 | 1, then 0 |
+| codex | `5581d76dd79bb702d5d95cf2ff918ef83cfa76238933c6930df51b857b9fb8f6` | -1.08 | yes | 61.4 | 0 |
+
+Generation 3, Claude Code: its run stopped after 14.7 minutes because the Anthropic API could not be reached (`ENOTFOUND`, a network/DNS outage, not the agent's choice). A rule added on 2026-12-04, which applies to both agents from now on: an agent stopped by an outside failure (API unreachable, usage limit) is resumed in the same workspace for the remaining time. Claude was resumed for 45 minutes (it used 18) and improved from −40.03 to −36.22 bp. Logs: `agent.part1.log` and `agent.log`.
+
+Generation 3, Codex: its hook is a learned tree ensemble packed into 32-byte constants (allowed by the checks). The organizer read the feature vector: only market behaviour (age, impact, momentum, flow, volatility, drawdown) and the hook's own per-trader memory keyed by `tx.origin`. There are no comparisons of addresses, prices or liquidity with constants, so it is not fingerprinting. The risk is overfitting to practice, which the sealed exam tests.
