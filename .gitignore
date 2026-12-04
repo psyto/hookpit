@@ -4,3 +4,6 @@ data/
 contracts/out/
 contracts/cache/
 contracts/broadcast/
+tools/ens/forge/out/
+tools/ens/forge/cache/
+tools/ens/forge/broadcast/
