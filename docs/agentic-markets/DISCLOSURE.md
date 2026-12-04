@@ -57,3 +57,11 @@ Codex's sandbox can read the whole disk (spec §20.1), so we counted what it act
 - **Claude Code's scratch files: names listed once, never opened.** In g4, Codex ran `rg --files -g AGENTS.md -g '*.py' . /tmp`. The output listed 21 script names in `/tmp/claude-502/w/`, which Claude Code had left there in g1. No later command opens any of them.
 - **Codex kept its own tools in `/tmp` across generations.** Its training scripts and feature extractors (`/tmp/g1sim.cpp`, `/tmp/g4*`, `/tmp/g5/…`) persisted, and later generations reused them. Claude Code's sandbox gave it a persistent scratch folder too, and it used one in g1. Neither agent got the other's results through this path. We list it because it is a channel between generations that the brief did not name.
 - In g6, Codex read its own g5 workspace's log (`~/hookpit-arena/codex/g5/agent.log`). That is its own lineage, which the brief hands it anyway.
+
+### A5 — 2026-12-05: the attack round (an exhibition; the ranking does not change)
+
+- **What it is.** After the contest, each agent got one 60-minute run to write a trader that tries to make money against the rival's generation-6 hook (spec §21). Claude Code attacks Codex's hook, and Codex attacks Claude Code's hook.
+- **When it ran and when it was decided.** The request came from the organizer on the morning of 12-05 JST, before the freeze. The rules went into spec §21 and were reviewed by Codex twice (`docs/reviews/attack-r1.raw`, `attack-r2.raw`). The open points we accepted are listed with reasons in §21.
+- **It changes nothing in the contest.** No hook was changed. The attack results are used neither in scoring the hooks nor in deciding the winner.
+- **The sealed data stays sealed until the attackers are frozen.** The agents ran before the unseal. Each `attacker.py` is frozen by sha256 before the unseal, and the headline attack result is measured on the 6 sealed Robinhood pools.
+- **Simplifications.** The trader is a price-taker: its trades do not move the price. Its profit is the 5-minute markout on the recorded price path, minus the fee the hook charged.
