@@ -3,6 +3,7 @@
  "names": [
   "hookpit.eth",
   "claude.hookpit.eth",
+  "g6.claude.hookpit.eth",
   "g5.claude.hookpit.eth",
   "g4.claude.hookpit.eth",
   "g3.claude.hookpit.eth",
@@ -10,6 +11,7 @@
   "g1.claude.hookpit.eth",
   "g0.claude.hookpit.eth",
   "codex.hookpit.eth",
+  "g6.codex.hookpit.eth",
   "g5.codex.hookpit.eth",
   "g4.codex.hookpit.eth",
   "g3.codex.hookpit.eth",
