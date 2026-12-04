@@ -28,3 +28,16 @@ The last pre-event commit will be recorded by hash in the first amendment below,
 ### A1 — 2026-12-03 18:27 JST (09:27 UTC): boundary
 
 The last pre-event commit is **`364c3e66b671f223bbb745a13ae9dfb48dbfcd24`** (committed 2026-12-02 18:10 JST). Nothing was committed between then and this amendment. Every commit after this one is event work.
+
+### A2 — 2026-12-04: changes to the pre-event spec made during the event
+
+All are recorded in the spec (§18–§20), and each was reviewed by Codex before it was used.
+- **The final exam changed twice.**
+  - The pre-event plan was to rank on pools launched after the freeze. That plan was infeasible: one qualifying pool in 7 days.
+  - A 60-day historical draw was also infeasible on free RPCs.
+  - The final ranking now uses **6 Robinhood Chain CCA launch days that were fetched pre-event and sealed during the event**. They are AES-256 encrypted with the plaintext removed, and their 16 file hashes match the pre-event `DATA_SHA256.txt`. They are decrypted only after the freeze (2026-12-05 00:00 UTC).
+- **Agent isolation.**
+  - Claude Code runs in its built-in sandbox: no network, organizer paths unreadable.
+  - Codex runs in its own sandbox: no network.
+  - The decryption key is in the macOS Keychain with no trusted apps.
+- **Generation 1 was voided twice** because of scorer faults (see `docs/generations.md`); it was rerun from scratch.
