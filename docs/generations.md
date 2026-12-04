@@ -54,3 +54,10 @@ Generation 2, Codex: its run ended on an OpenAI usage limit while `src/Hook.sol`
 Generation 3, Claude Code: its run stopped after 14.7 minutes because the Anthropic API could not be reached (`ENOTFOUND`, a network/DNS outage, not the agent's choice). A rule added on 2026-12-04, which applies to both agents from now on: an agent stopped by an outside failure (API unreachable, usage limit) is resumed in the same workspace for the remaining time. Claude was resumed for 45 minutes (it used 18) and improved from −40.03 to −36.22 bp. Logs: `agent.part1.log` and `agent.log`.
 
 Generation 3, Codex: its hook is a learned tree ensemble packed into 32-byte constants (allowed by the checks). The organizer read the feature vector: only market behaviour (age, impact, momentum, flow, volatility, drawdown) and the hook's own per-trader memory keyed by `tx.origin`. There are no comparisons of addresses, prices or liquidity with constants, so it is not fingerprinting. The risk is overfitting to practice, which the sealed exam tests.
+
+## Generation 4 (2026-12-04 15:07 JST)
+
+| Agent | Hook sha256 | Practice score (bp) | Within cap | Minutes | Exit |
+|---|---|---|---|---|---|
+| claude | `5bd2b4300ea15061f35fe221bb44347a00ba1c173255d64269bddd50ae700f5f` | 1.65 | yes | 40.4 | 0 |
+| codex | `6cb924adff27e883d6e50dce2c3f3702932b356c6134d1e574414a16cc3eb109` | 53.83 | yes | 59.9 | 1, then 0 |
