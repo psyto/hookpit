@@ -75,3 +75,11 @@ Generation 3, Codex: its hook is a learned tree ensemble packed into 32-byte con
 |---|---|---|---|---|---|
 | claude | `a9faabe37e75d42800c13305468147e451c2e1cd6ddda6d287140f34c8ee0f1c` | 69.26 | yes | 59.1 | 1, then 1 |
 | codex | `3c16e82a8830a517d4dcfa46aa444c1321805021332c0f916dad5afcc1695c7e` | 69.32 | yes | 63.8 | 0 |
+
+## Convergence after generation 6 (organizer's note, 2026-12-04 18:30 JST)
+
+- **The two lineages converged on one design.** Claude Code's g6 hook is 98.1% line-identical to Codex's g5 hook (`difflib` ratio 0.981) and shares all 58 packed tree constants. Codex's g6 hook keeps the same 58 trees and tunes the code around them. Generation 6 ended in a near tie: codex +69.32, claude +69.26 bp.
+- **The design came from Codex.** It is a learned tree ensemble over market-behaviour features, packed into 32-byte constants. It appeared in Codex's generations 2–3; Claude Code adopted it in generation 5 after reading the rival's source, which the brief allows ("take what works").
+- Over six generations both agents closed **84% of the gap** between the best human time-only baseline (flat 1%, −156.6 bp) and the oracle that sees the future (+112.5 bp), on practice.
+- Claude Code's generation 6 run was cut twice by `connection_failed` (the Anthropic API was unreachable) and resumed under the outside-failure rule.
+- Generations stop here, by the author's decision. The generation 6 hooks are the frozen final entries. The sealed exam (6 Robinhood Chain launch days) decides the ranking after the freeze at 2026-12-05 00:00 UTC.
