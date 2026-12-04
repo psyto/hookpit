@@ -84,3 +84,15 @@ Costs: 0.0045 ETH for the bids and the swap. Gas was close to free.
   - Agents run without network access, and submissions are checked for data tables and fingerprinting.
   - The 12-05 future window stays as an unranked showcase.
 - Codex reviewed the change three times. r7 raised 5 findings, r8 left 2 partly open, and **r9 approved**.
+
+## 2026-12-04
+
+### ENSv2 fleet live on Sepolia
+
+`hookpit.eth`, `claude.hookpit.eth` and `codex.hookpit.eth` are registered on Sepolia, using the official ENSv2 deployment (contracts-v2 `07e55a05`). They resolve through the default universal resolver (`tools/ens/read.mjs`): `agent-context`, and `agent-endpoint[web]` = https://psyto.github.io/hookpit/.
+
+- Fleet registry `0x1ed066eCd32d3B86A80a19C535210c39CDDfC4C4`, fleet resolver `0x15fD40Ac0e8467614EE2dB1549f92a33051E6b67`.
+- Operator `0x0ef0…bc30`.
+- Scorer key `0x62ED…7Ac6`: the only key that may write practice scores.
+- Agent keys: claude `0x37c4…5D94`, codex `0xcEf2…2ab2`. Each may write only its own profile.
+- Script and fork tests: `tools/ens/forge` (13 passing).
