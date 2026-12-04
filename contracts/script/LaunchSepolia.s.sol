@@ -370,13 +370,19 @@ contract LaunchSepolia is Script {
             LaunchLib.defaultConfig(deployer, symbol, uint64(block.number) + startDelay, auctionBlocks);
         c.requiredCurrencyRaised = uint128(vm.envOr("REQUIRED_RAISED", uint256(c.requiredCurrencyRaised)));
 
-        address hook = LaunchLib.deployHook(fee);
+        // HOOK (optional): an already-deployed hookpit hook (authorized = LBPStrategy), e.g. a generation winner
+        address hook = vm.envOr("HOOK", address(0));
+        if (hook == address(0)) {
+            hook = LaunchLib.deployHook(fee);
+        } else {
+            require(hook.code.length > 0, "HOOK has no code");
+        }
         address token = LaunchLib.tokenAddress(c);
         address auction = LaunchLib.predictAuction(c, token, hook);
         ILiquidityLauncherLite(LaunchLib.LAUNCHER).multicall(LaunchLib.launchCalls(c, token, hook));
         vm.stopBroadcast();
 
-        console2.log("hook (FlatFee)   ", hook);
+        console2.log("hook             ", hook);
         console2.log("hook fee (pips)  ", fee);
         console2.log("token            ", token);
         console2.log("AUCTION (CCA)    ", auction);
