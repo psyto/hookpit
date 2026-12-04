@@ -36,7 +36,7 @@
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); font-size: 14px; }
   th { color: var(--dim); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
-  td.num { text-align: right; }
+  td.num, th.num { text-align: right; }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; }
   .pruned { color: var(--faint); text-decoration: line-through; }
   .note { color: var(--dim); font-size: 13px; }
@@ -94,6 +94,8 @@
       <div class="seal" id="seal">Final exam: 6 Robinhood Chain launch days, sealed (AES-256) until the freeze at 2026-12-05 00:00 UTC. The sealed archive's sha256 is c47d4839…21f7.</div>
     </div>
   </div>
+
+  <div id="final-wrap" hidden><h2>Final exam: sealed launch days from another chain</h2><div class="stage" id="final"></div></div>
 
   <h2>Rules, stated up front</h2>
   <ul class="rules">
@@ -186,10 +188,10 @@ const burdenAvg = id => pools.reduce((s, p) => s + data.pools[p].burden[id].burd
 const winnerOf = g => rows.filter(h => h.gen === g && h.ranked).sort((a, b) => b.practice_bp - a.practice_bp)[0]?.id;
 tb.innerHTML = rows.map(h => {
   const won = winnerOf(h.gen) === h.id, pruned = !won && h.gen < maxGen;
-  return `<tr><td><span class="dot" style="background:${colorOf(h)}"></span><span class="${pruned ? 'pruned' : ''}">${h.agent}</span></td><td>g${h.gen}</td>`
+  return `<tr><td style="white-space:nowrap"><span class="dot" style="background:${colorOf(h)}"></span><span class="${pruned ? 'pruned' : ''}">${h.agent}</span></td><td>g${h.gen}</td>`
     + `<td class="num">${h.ranked ? h.practice_bp.toFixed(2) : 'DQ'}</td><td class="num">${burdenAvg(h.id).toFixed(2)}%</td><td>${won ? 'generation winner' : pruned ? 'pruned' : ''}</td></tr>`;
-}).join('') + `<tr><td><span class="dot" style="background:${C.flat}"></span>flat 1%</td><td>–</td><td class="num">${flatAvg.toFixed(2)}</td><td class="num">1.00%</td><td>human baseline</td></tr>`
-  + `<tr><td><span class="dot" style="background:${C.oracle}"></span>oracle</td><td>–</td><td class="num">${oracleAvg.toFixed(2)}</td><td class="num">0.30%</td><td>upper bound</td></tr>`;
+}).join('') + `<tr><td style="white-space:nowrap"><span class="dot" style="background:${C.flat}"></span>flat 1%</td><td>–</td><td class="num">${flatAvg.toFixed(2)}</td><td class="num">1.00%</td><td>human baseline</td></tr>`
+  + `<tr><td style="white-space:nowrap"><span class="dot" style="background:${C.oracle}"></span>oracle</td><td>–</td><td class="num">${oracleAvg.toFixed(2)}</td><td class="num">0.30%</td><td>upper bound</td></tr>`;
 
 // Scatter
 const sc = document.getElementById('scatter'), sx = sc.getContext('2d');
@@ -231,7 +233,27 @@ async function loadEns() {
   el.innerHTML = lines.join('');
 }
 
-drawReplay(); drawScatter(); loadEns();
+// Final exam (shown once tools/final_exam.py has written data/final_exam.json after the unseal)
+async function loadFinal() {
+  let f;
+  try { const r = await fetch('data/final_exam.json'); if (!r.ok) return; f = await r.json(); } catch { return; }
+  const col = i => i.startsWith('claude') ? C.claude : i.startsWith('codex') ? C.codex : i === 'oracle' ? C.oracle : C.flat;
+  const fmt = v => v === null || v === undefined ? 'DQ' : (v > 0 ? '+' : '') + v.toFixed(2);
+  const order = [...f.ids].sort((a, b) => (f.summary[b].avg_bp ?? -1e9) - (f.summary[a].avg_bp ?? -1e9));
+  const poolKeys = Object.keys(f.pools);
+  let h = `<div style="color:var(--ink)"><b style="color:var(--oracle)">Final exam, unsealed.</b> Generation ${f.gen} on ${poolKeys.length} Robinhood Chain launch days no agent had seen. `
+    + (f.winner ? `Winner: <b style="color:${col(f.winner)}">${f.winner}</b>.` : 'No winner.') + `</div>`
+    + `<table style="margin-top:10px"><tr><th>Hook</th><th class="num">Average (bp)</th>${poolKeys.map((k, n) => `<th class="num" title="${k}">#${n + 1}</th>`).join('')}</tr>`;
+  for (const i of order) {
+    h += `<tr><td style="white-space:nowrap"><span class="dot" style="background:${col(i)}"></span>${i}${i === f.winner ? ' ★' : ''}</td><td class="num"><b>${fmt(f.summary[i].avg_bp)}</b></td>`
+      + poolKeys.map(k => `<td class="num">${fmt(f.pools[k].bp[i])}</td>`).join('') + '</tr>';
+  }
+  h += `</table><p class="note">Protection in bp of volume; higher is better. Flat 1% is the human baseline, oracle sees the future. Archive sha256 c47d4839…21f7, matched against the pre-event manifest.</p>`;
+  document.getElementById('final').innerHTML = h; document.getElementById('final-wrap').hidden = false;
+  document.getElementById('seal').innerHTML = `Final exam: unsealed after the freeze (2026-12-05 00:00 UTC). Results are <a href="#final-wrap">below</a>.`;
+}
+
+drawReplay(); drawScatter(); loadEns(); loadFinal();
 addEventListener('resize', () => { drawReplay(); drawScatter(); });
 </script>
 </body>

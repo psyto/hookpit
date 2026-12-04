@@ -1,7 +1,7 @@
 {
  "mode": "practice",
- "gen": 3,
- "run_at": "2026-12-04T05:51:00.908231+00:00",
+ "gen": 6,
+ "run_at": "2026-12-04T12:46:52.971733+00:00",
  "pools": {
   "ethereum_0xce2899b1": {
    "swaps": 5880,
@@ -36,25 +36,25 @@
      "lp_full_usd": -25758.178276464296,
      "protect_usd": -25758.178276464296
     },
-    "claude-g3": {
-     "points_bp": -41.556265097484314,
-     "burden_vol": 0.009049045705385417,
-     "burden_cnt": 0.008630470016207455,
+    "claude-g6": {
+     "points_bp": -34.74820342482764,
+     "burden_vol": 0.005475788189372269,
+     "burden_cnt": 0.003899513776337115,
      "within_cap": true,
-     "dropped": 3013,
+     "dropped": 2914,
      "n": 5880,
-     "lp_full_usd": -25165.901676484278,
-     "protect_usd": -38610.81248047811
+     "lp_full_usd": -26782.486774435143,
+     "protect_usd": -32285.297134432494
     },
-    "codex-g3": {
-     "points_bp": -37.18213617342707,
-     "burden_vol": 0.008903895150009947,
-     "burden_cnt": 0.009064019448946517,
+    "codex-g6": {
+     "points_bp": -35.61164683070906,
+     "burden_vol": 0.00437486399079021,
+     "burden_cnt": 0.003529173419773096,
      "within_cap": true,
-     "dropped": 3293,
+     "dropped": 2727,
      "n": 5880,
-     "lp_full_usd": -21424.4240403961,
-     "protect_usd": -34546.71597767584
+     "lp_full_usd": -30031.699518653357,
+     "protect_usd": -33087.54082389272
     }
    }
   },
@@ -91,25 +91,25 @@
      "lp_full_usd": 2753.6525406936125,
      "protect_usd": 2753.6525406936125
     },
-    "claude-g3": {
-     "points_bp": -103.18152068818826,
-     "burden_vol": 0.008746351174546379,
-     "burden_cnt": 0.008943332306744689,
+    "claude-g6": {
+     "points_bp": -27.518692743387145,
+     "burden_vol": 0.00938662903901369,
+     "burden_cnt": 0.00421589159223899,
      "within_cap": true,
-     "dropped": 1961,
+     "dropped": 1971,
      "n": 7432,
-     "lp_full_usd": -66161.89813801748,
-     "protect_usd": -83386.33058104158
+     "lp_full_usd": -3095.6438773290497,
+     "protect_usd": -22239.280783549017
     },
-    "codex-g3": {
-     "points_bp": -83.99274367186379,
-     "burden_vol": 0.008432332313503722,
-     "burden_cnt": 0.008659377887280568,
+    "codex-g6": {
+     "points_bp": -25.99976147114955,
+     "burden_vol": 0.00939292861445758,
+     "burden_cnt": 0.004208808130582076,
      "within_cap": true,
      "dropped": 1983,
      "n": 7432,
-     "lp_full_usd": -51595.71124516053,
-     "protect_usd": -67878.88609818181
+     "lp_full_usd": -1849.2341540166906,
+     "protect_usd": -21011.75375785763
     }
    }
   },
@@ -146,25 +146,25 @@
      "lp_full_usd": 93931.33135345095,
      "protect_usd": 93931.33135345095
     },
-    "claude-g3": {
-     "points_bp": -76.425719278152,
-     "burden_vol": 0.00913854670887504,
-     "burden_cnt": 0.0069331761006289315,
+    "claude-g6": {
+     "points_bp": 146.6147778835316,
+     "burden_vol": 0.009677984221320284,
+     "burden_cnt": 0.0060550314465408804,
      "within_cap": true,
-     "dropped": 296,
+     "dropped": 475,
      "n": 2882,
-     "lp_full_usd": -24797.107133486556,
-     "protect_usd": -37212.31097403356
+     "lp_full_usd": 84894.15620307082,
+     "protect_usd": 71387.94059803529
     },
-    "codex-g3": {
-     "points_bp": 11.535625544284265,
-     "burden_vol": 0.0090208693399215,
-     "burden_cnt": 0.00625,
+    "codex-g6": {
+     "points_bp": 147.116496323382,
+     "burden_vol": 0.009550605375202996,
+     "burden_cnt": 0.006158018867924529,
      "within_cap": true,
-     "dropped": 311,
+     "dropped": 483,
      "n": 2882,
-     "lp_full_usd": 17793.992399797182,
-     "protect_usd": 5616.790906103081
+     "lp_full_usd": 84880.82346226355,
+     "protect_usd": 71632.23143077407
     }
    }
   },
@@ -201,25 +201,25 @@
      "lp_full_usd": 600831.241367879,
      "protect_usd": 600831.241367879
     },
-    "claude-g3": {
-     "points_bp": 44.29555811932319,
-     "burden_vol": 0.009680860399498205,
-     "burden_cnt": 0.00833919389616852,
+    "claude-g6": {
+     "points_bp": 180.893185355522,
+     "burden_vol": 0.009814810561386266,
+     "burden_cnt": 0.006112788190413004,
      "within_cap": true,
-     "dropped": 425,
+     "dropped": 942,
      "n": 13280,
-     "lp_full_usd": 164984.7231952746,
-     "protect_usd": 97735.51635729971
+     "lp_full_usd": 467727.60487271694,
+     "protect_usd": 399130.06240068574
     },
-    "codex-g3": {
-     "points_bp": 82.16321038324668,
-     "burden_vol": 0.009517631566939508,
-     "burden_cnt": 0.006706253109968486,
+    "codex-g6": {
+     "points_bp": 179.52179417704417,
+     "burden_vol": 0.009792154307999018,
+     "burden_cnt": 0.006211146127052579,
      "within_cap": true,
-     "dropped": 779,
+     "dropped": 954,
      "n": 13280,
-     "lp_full_usd": 246894.39404502395,
-     "protect_usd": 181288.2404765772
+     "lp_full_usd": 464473.6550296434,
+     "protect_usd": 396104.1692717333
     }
    }
   },
@@ -256,41 +256,41 @@
      "lp_full_usd": 20579.65139258505,
      "protect_usd": 20579.65139258505
     },
-    "claude-g3": {
-     "points_bp": -4.238539228974059,
-     "burden_vol": 0.009598399791147844,
-     "burden_cnt": 0.0070409292035398235,
+    "claude-g6": {
+     "points_bp": 81.0510621133972,
+     "burden_vol": 0.008434614332623084,
+     "burden_cnt": 0.00455337389380531,
      "within_cap": true,
-     "dropped": 4861,
+     "dropped": 3772,
      "n": 12282,
-     "lp_full_usd": 4091.0471531114817,
-     "protect_usd": -717.7640389091616
+     "lp_full_usd": 17686.036811721548,
+     "protect_usd": 13725.374370186193
     },
-    "codex-g3": {
-     "points_bp": 22.09264902312641,
-     "burden_vol": 0.00921973047170496,
-     "burden_cnt": 0.006845962389380531,
+    "codex-g6": {
+     "points_bp": 81.59471630731612,
+     "burden_vol": 0.008535715025488116,
+     "burden_cnt": 0.004514933628318584,
      "within_cap": true,
-     "dropped": 4978,
+     "dropped": 3774,
      "n": 12282,
-     "lp_full_usd": 8274.063175627998,
-     "protect_usd": 3741.2202969936952
+     "lp_full_usd": 17851.78108395953,
+     "protect_usd": 13817.438029130222
     }
    }
   }
  },
  "entrants": [
   {
-   "id": "claude-g3",
+   "id": "claude-g6",
    "agent": "claude",
-   "contract": "H_claude_g3_7d152db4",
-   "sha256": "7d152db42e98c97f1c2bb86ed99304e786759e3ce371d5b37edb0a621b426d65"
+   "contract": "H_claude_g6_a9faabe3",
+   "sha256": "a9faabe37e75d42800c13305468147e451c2e1cd6ddda6d287140f34c8ee0f1c"
   },
   {
-   "id": "codex-g3",
+   "id": "codex-g6",
    "agent": "codex",
-   "contract": "H_codex_g3_5581d76d",
-   "sha256": "5581d76dd79bb702d5d95cf2ff918ef83cfa76238933c6930df51b857b9fb8f6"
+   "contract": "H_codex_g6_3c16e82a",
+   "sha256": "3c16e82a8830a517d4dcfa46aa444c1321805021332c0f916dad5afcc1695c7e"
   }
  ],
  "summary": {
@@ -306,14 +306,14 @@
    "avg_bp": 112.48657398110674,
    "ranked": true
   },
-  "claude-g3": {
-   "avg_bp": -36.221297234695086,
+  "claude-g6": {
+   "avg_bp": 69.25842583684721,
    "ranked": true
   },
-  "codex-g3": {
-   "avg_bp": -1.0766789789267002,
+  "codex-g6": {
+   "avg_bp": 69.32431970117673,
    "ranked": true
   }
  },
- "winner": "codex-g3"
+ "winner": "codex-g6"
 }

@@ -132,6 +132,13 @@ def score_gen(gen, mode="exam"):
             (f"{p['results'][i]['points_bp']:.2f}" + ("" if p["results"][i]["within_cap"] else " (over cap)")) if "points_bp" in p["results"][i] else "DQ"
             for i in ids) + " |")
     open(os.path.join(OUT, f"{name}.md"), "w").write("\n".join(lines) + "\n")
+    # デモのページ用の小さい版(本番だけ site/data/final_exam.json、稽古は scratch に)
+    site = dict(mode=mode, gen=gen, run_at=table["run_at"], winner=table["winner"], ids=ids,
+                summary={i: dict(avg_bp=summary[i]["avg_bp"], ranked=summary[i]["ranked"]) for i in ids},
+                pools={k: dict(swaps=p["swaps"], bp={i: (round(p["results"][i]["points_bp"], 2) if "points_bp" in p["results"][i] else None) for i in ids})
+                       for k, p in table["pools"].items()})
+    sp = os.path.join(HERE, "site", "data", "final_exam.json") if mode == "exam" else os.path.join(OUT, "rehearsal_site.json")
+    json.dump(site, open(sp, "w"), indent=1)
     print("\n".join(lines[:4 + len(ids) + 2]))
 
 
