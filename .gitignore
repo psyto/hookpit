@@ -1,6 +1,6 @@
 __pycache__/
 vendor/
-data/
+/data/
 contracts/out/
 contracts/cache/
 contracts/broadcast/
