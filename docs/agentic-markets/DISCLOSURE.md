@@ -41,3 +41,10 @@ All are recorded in the spec (§18–§20), and each was reviewed by Codex befor
   - Codex runs in its own sandbox: no network.
   - The decryption key is in the macOS Keychain with no trusted apps.
 - **Generation 1 was voided twice** because of scorer faults (see `docs/generations.md`); it was rerun from scratch.
+
+### A3 — 2026-12-04: a connector was attached to the Claude Code agent sessions
+
+- The organizer's Claude Code installation had the claude.ai **Claude Docs** connector (MCP) attached. The agent sessions inherited it: the `init` line of the logs for g0–g5 shows it as `connected` or `pending`. g6's resumed session shows no MCP servers.
+- The sandbox blocks the network for tools the agent runs. An MCP connector runs outside that sandbox, so it was a channel the sandbox did not cover.
+- **It was not used.** Across every Claude Code agent log (g0–g6, including the voided g1 runs and the resumed parts), there are **0 calls** to any `mcp__*` tool. Check: `grep -o '"name":"mcp__[^"]*"' docs/generations/g*/claude/agent*.log` returns nothing.
+- No generation is rerun. The final exam uses the g6 hooks as they are.
