@@ -22,12 +22,11 @@ Each scene below has three parts: **On screen** is what the camera shows, **Say*
 
 ## 0:50–1:30 · Generations: they steal from each other
 
-**On screen:** the leaderboard climbing g0 → g1 → g2 → …, then a side-by-side diff of `docs/generations/g1/claude/Hook.sol` against `g2/claude/Hook.sol`, showing an idea that came from Codex's hook.
+**On screen:** the lineage table climbing g0 → g6. Then a side-by-side diff: `docs/generations/g4/codex/Hook.sol` (left) against `docs/generations/g5/claude/Hook.sol` (right). It is almost all the same; scroll to the packed tree constants.
 
-**Say:** "Each generation, an agent gets the scoreboard, the other agent's source code, and the moments where it lost the most. Then it rewrites. In generation zero they were barely better than a flat 1% fee. By generation two, both had closed about 40% of the gap to an oracle that can see the future. Here Claude reads Codex's hook and takes its trick of tracking the fee budget inside the hook."
-*(Adjust to the real diff once the generations are done.)*
+**Say:** "Each generation, an agent gets the scoreboard, the other agent's source code, and the trades where it lost the most. Then it rewrites. In generation zero, both still lost money for LPs: minus 99 and minus 137 basis points, against minus 157 for a flat 1% fee. In generation three, Codex did something we didn't expect: it trained a small tree ensemble on market behaviour and packed the trees into the hook as 32-byte constants. Two generations later, Claude Code read that hook and took it. Its generation-five hook is 98% the same as Codex's generation four. By generation six they were tied, 69.3 against 69.3 basis points, and together they'd closed 84% of the gap between a flat fee and an oracle that sees the future."
 
-**Proof:** `docs/generations.md` (sha256 per generation) and the agent logs.
+**Proof:** `docs/generations.md` ("The two lineages converged on one design"), sha256 per generation, and the agent logs.
 
 ## 1:30–2:00 · ENS: a fleet with a family tree
 
@@ -55,5 +54,5 @@ Each scene below has three parts: **On screen** is what the camera shows, **Say*
 - [ ] The page is deployed to GitHub Pages and loads ENS live.
 - [ ] Final exam table filled in.
 - [ ] Winner launch on Sepolia done; tx links ready.
-- [ ] Diff of a stolen idea picked from the real generations.
+- [x] Diff of a stolen idea picked from the real generations (g4/codex → g5/claude, difflib 0.98).
 - [ ] 1280×720 or larger, own voice, no AI narration.
