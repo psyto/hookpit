@@ -302,8 +302,18 @@ def generation(gen, minutes):
     for a in AGENTS:
         if not os.path.exists(ws(a, gen)):
             prepare(a, gen)
+    def run_with_resume(a):
+        r = run_agent(a, gen, minutes)
+        # 外の事情(API に届かない・利用枠)で早く止まったら、同じ作業場所で残りの時間だけ 1 回再開する(両 agent 共通)
+        if r["rc"] != 0 and r["minutes"] < 0.8 * minutes:
+            d = ws(a, gen)
+            os.replace(os.path.join(d, "agent.log"), os.path.join(d, "agent.part1.log"))
+            left = max(5, int(minutes - r["minutes"]))
+            r2 = run_agent(a, gen, left)
+            r = dict(agent=a, gen=gen, rc=f"{r['rc']}, then {r2['rc']}", minutes=round(r["minutes"] + r2["minutes"], 1))
+        return r
     with cf.ThreadPoolExecutor(2) as ex:
-        runs = list(ex.map(lambda a: run_agent(a, gen, minutes), AGENTS))
+        runs = list(ex.map(run_with_resume, AGENTS))
     results = {}
     for a in AGENTS:
         results[a] = score_ws(a, gen, final=True)
@@ -350,7 +360,7 @@ def record(gen, runs, results):
         d, res = ws(a, gen), results[a]
         ad = os.path.join(gd, a)
         os.makedirs(ad, exist_ok=True)
-        for f in ("PROMPT.txt", "BRIEF.md", "final.result.md", "agent.log"):
+        for f in ("PROMPT.txt", "BRIEF.md", "final.result.md", "agent.log", "agent.part1.log"):
             if os.path.exists(os.path.join(d, f)):
                 shutil.copy(os.path.join(d, f), os.path.join(ad, f))
         shutil.copy(os.path.join(d, "src", "Hook.sol"), os.path.join(ad, "Hook.sol"))
