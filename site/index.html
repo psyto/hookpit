@@ -138,7 +138,8 @@ function drawReplay() {
   const r = fit(cv), W = cv.width, H = cv.height, P = data.pools[sel.value];
   ctx.clearRect(0, 0, W, H);
   const tMax = P.price[P.price.length - 1][0], tNow = tMax * cursor;
-  const x = t => 50 * r + (W - 70 * r) * t / tMax;
+  const x = t => 50 * r + (W - 170 * r) * t / tMax;
+  const labels = [];
   // price panel
   const top = 16 * r, mid = H * 0.38;
   const px = P.price.map(p => p[1]), lo = Math.min(...px), hi = Math.max(...px);
@@ -159,8 +160,12 @@ function drawReplay() {
     ctx.beginPath(); let last = null;
     L.forEach(([t, v], i) => { if (t > tNow) return; i ? ctx.lineTo(x(t), yQ(v)) : ctx.moveTo(x(t), yQ(v)); last = [t, v]; });
     ctx.stroke();
-    if (last && (h.gen === maxGen || h.gen === null)) { ctx.fillStyle = colorOf(h); ctx.fillText(`${h.id} ${last[1].toFixed(0)}`, Math.min(x(last[0]) + 6 * r, W - 110 * r), yQ(last[1]) + 4 * r); }
+    if (last && (h.gen === maxGen || h.gen === null)) labels.push({ y: yQ(last[1]), text: `${h.id}  ${last[1].toFixed(0)} bp`, c: colorOf(h) });
   }
+  labels.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < labels.length; i++) labels[i].y = Math.max(labels[i].y, labels[i - 1].y + 15 * r);
+  ctx.globalAlpha = 1; ctx.setLineDash([]); ctx.font = `${12 * r}px ui-sans-serif`;
+  for (const l of labels) { ctx.fillStyle = l.c; ctx.fillText(l.text, W - 112 * r, l.y + 4 * r); }
   ctx.globalAlpha = 1; ctx.setLineDash([]);
   document.getElementById('clock').textContent = 't = ' + fmt(tNow) + ' after launch';
 }
@@ -213,14 +218,14 @@ async function loadEns() {
   const { sepolia } = await import('https://esm.sh/viem@2/chains');
   const { normalize } = await import('https://esm.sh/viem@2/ens');
   const client = createPublicClient({ chain: sepolia, transport: http(fleet.rpc) });
-  const keys = ['hookpit.practice_bp', 'hookpit.burden', 'hookpit.status', 'hookpit.source_sha256'];
+  const keys = ['hookpit.practice_bp', 'hookpit.burden', 'hookpit.status', 'agent-context'];
   const lines = [];
   for (const name of fleet.names) {
     const vals = await Promise.all(keys.map(key => client.getEnsText({ name: normalize(name), key }).catch(() => null)));
     const addr = await client.getEnsAddress({ name: normalize(name) }).catch(() => null);
     const dead = !vals.some(v => v) && !addr;
     lines.push(`<div class="${dead ? 'pruned' : ''}">${name}${dead ? ' <span class="k">(pruned)</span>' : ''}`
-      + (dead ? '' : `<br><span class="k">  score</span> ${vals[0] ?? '–'} <span class="k">burden</span> ${vals[1] ?? '–'} <span class="k">status</span> ${vals[2] ?? '–'}`
+      + (dead ? '' : (vals[0] ? `<br><span class="k">  score</span> ${vals[0]} <span class="k">burden</span> ${vals[1] ?? '–'} <span class="k">status</span> ${vals[2] ?? '–'}` : `<br><span class="k">  ${vals[3] ?? ''}</span>`)
       + (addr ? `<br><span class="k">  hook</span> <a href="https://sepolia.etherscan.io/address/${addr}">${addr.slice(0, 10)}…</a>` : '')) + '</div>');
   }
   el.innerHTML = lines.join('');
