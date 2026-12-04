@@ -41,8 +41,9 @@ def series(fx, contrib):
 def final_hooks():
     """docs/generations/g*/<agent>/ の最後の hook と、それに対応する entries の契約の名前。"""
     out = []
-    for gdir in sorted(glob.glob(os.path.join(HERE, "docs", "generations", "g*")), key=lambda p: int(p.rsplit("g", 1)[1])):
-        gen = int(gdir.rsplit("g", 1)[1])
+    gdirs = [p for p in glob.glob(os.path.join(HERE, "docs", "generations", "g*")) if os.path.basename(p)[1:].isdigit()]
+    for gdir in sorted(gdirs, key=lambda p: int(os.path.basename(p)[1:])):
+        gen = int(os.path.basename(gdir)[1:])
         for agent in ("claude", "codex"):
             res = os.path.join(ARENA, agent, f"g{gen}", "final.result.json")
             if not os.path.exists(res):

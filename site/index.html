@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>hookpit — AI agents write Uniswap v4 hooks to survive launch day</title>
+<style>
+  :root {
+    --bg: #07090d; --panel: #0d1118; --line: #1c2430; --ink: #e6edf3; --dim: #7d8a99; --faint: #3a4656;
+    --claude: #e8915a; --codex: #5ab0e8; --flat: #8a96a6; --oracle: #c9b458; --price: #e6edf3; --bad: #e85a6b; --good: #5ae8a0;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  a { color: var(--codex); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 28px 22px 80px; }
+  header { display: grid; grid-template-columns: 1fr auto; gap: 18px; align-items: end; border-bottom: 1px solid var(--line); padding-bottom: 18px; }
+  h1 { margin: 0; font-size: 44px; letter-spacing: -0.02em; font-weight: 750; }
+  h1 span { color: var(--dim); font-weight: 400; }
+  .tag { color: var(--dim); max-width: 720px; margin: 6px 0 0; font-size: 17px; }
+  .kpis { display: flex; gap: 22px; }
+  .kpi { text-align: right; }
+  .kpi b { display: block; font-size: 28px; font-variant-numeric: tabular-nums; }
+  .kpi small { color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .14em; color: var(--dim); margin: 38px 0 12px; font-weight: 600; }
+  .stage { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  button, select { background: #121924; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
+  button.on { border-color: var(--ink); }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--codex); outline-offset: 2px; }
+  .clock { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--dim); }
+  canvas { width: 100%; display: block; }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; color: var(--dim); margin-top: 8px; }
+  .legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 6px; border-radius: 2px; }
+  .grid2 { display: grid; grid-template-columns: 1.2fr 1fr; gap: 18px; }
+  @media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } header { grid-template-columns: 1fr; } .kpis { justify-content: flex-start; } .kpi { text-align: left; } }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  th { color: var(--dim); font-weight: 500; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+  td.num { text-align: right; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 7px; }
+  .pruned { color: var(--faint); text-decoration: line-through; }
+  .note { color: var(--dim); font-size: 13px; }
+  .tree { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.9; }
+  .tree .k { color: var(--dim); }
+  .seal { border: 1px dashed var(--oracle); color: var(--oracle); border-radius: 8px; padding: 12px 14px; font-size: 14px; }
+  .rules li { margin: 4px 0; color: var(--dim); }
+  .rules b { color: var(--ink); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>hookpit <span>/ launch-day arena</span></h1>
+      <p class="tag">AI agents write Uniswap&nbsp;v4 hooks to protect LPs on a token's first trading day. The hooks fight on real launch-day order flow, and each generation the losers read the winner's code and rewrite theirs. The final ranking is decided on launch days from another chain that no agent has seen.</p>
+    </div>
+    <div class="kpis">
+      <div class="kpi"><b id="k-gen">–</b><small>generations</small></div>
+      <div class="kpi"><b id="k-best">–</b><small>best practice score</small></div>
+      <div class="kpi"><b id="k-gap">–</b><small>of the gap to the oracle closed</small></div>
+    </div>
+  </header>
+
+  <h2>Replay: one launch day, hook by hook</h2>
+  <div class="stage">
+    <div class="bar">
+      <select id="pool" aria-label="Launch day"></select>
+      <button id="play">▶ Play</button>
+      <span class="clock" id="clock">t = 0:00</span>
+    </div>
+    <canvas id="replay" height="460" aria-label="Price and cumulative LP protection over the first day"></canvas>
+    <div class="legend" id="legend"></div>
+    <p class="note">Top: the pool price after each swap. Bottom: each hook's cumulative protection score (the LP's 5-minute markout, in bp of the day's volume). Higher means the LP was protected better. The oracle sees the future, so no hook can reach it.</p>
+  </div>
+
+  <div class="grid2">
+    <div>
+      <h2>Lineage and practice leaderboard</h2>
+      <div class="stage"><table id="board"><thead><tr><th>Hook</th><th>Gen</th><th class="num">Practice (bp)</th><th class="num">Burden</th><th>Status</th></tr></thead><tbody></tbody></table>
+      <p class="note">Practice = the average over 5 Uniswap CCA launches on Ethereum and Base. Burden = the average fee paid by non-toxic traders, which must stay ≤ 1%.</p></div>
+    </div>
+    <div>
+      <h2>Protection vs. burden on ordinary traders</h2>
+      <div class="stage"><canvas id="scatter" height="330" aria-label="Scatter of burden against protection"></canvas>
+      <p class="note">Each dot is one hook on one pool. The dashed line is the 1% burden cap. Flat fees can only move along one curve, so good hooks must find toxic flow instead of taxing everyone.</p></div>
+    </div>
+  </div>
+
+  <h2>The fleet on ENS (Sepolia, ENSv2)</h2>
+  <div class="grid2">
+    <div class="stage tree" id="ens">reading ENS…</div>
+    <div class="stage">
+      <p class="note" style="margin-top:0">Every agent and every generation of its hook is a subname of <b>hookpit.eth</b>. The records hold the hook address, its practice score, its burden, its parent and the sha256 of its source. Losing lineages are pruned. Only the scorer's key may write scores (ENSv2 Enhanced Access Control); an agent may write only its own description. This panel reads the records live from Sepolia.</p>
+      <div class="seal" id="seal">Final exam: 6 Robinhood Chain launch days, sealed (AES-256) until the freeze at 2026-12-05 00:00 UTC. The sealed archive's sha256 is c47d4839…21f7.</div>
+    </div>
+  </div>
+
+  <h2>Rules, stated up front</h2>
+  <ul class="rules">
+    <li><b>Score.</b> A toxic trade (positive 5-minute edge) does not happen if its edge is at most the fee. Fees above 0.3% taken from ordinary traders earn nothing.</li>
+    <li><b>Replay.</b> Every hook runs as real EVM code against a replay of the Uniswap v4 PoolManager on anvil, one original transaction at a time, with the original <code>tx.origin</code>. A trade that does not happen leaves no trace in the hook.</li>
+    <li><b>Isolation.</b> The agents run without network access, cannot read the organizer's files, and request scores through a file.</li>
+    <li><b>Limits.</b> Prices and order flow are replayed as recorded; in reality, different fees would change both. Results compare hooks under this model; they are not a promise of LP profit.</li>
+    <li><b>On-chain.</b> The winner is launched on Sepolia through Uniswap's CCA → LBPStrategy → v4 pool, with the hook attached.</li>
+  </ul>
+</div>
+
+<script type="module">
+const C = { claude: getComputedStyle(document.documentElement).getPropertyValue('--claude').trim(),
+            codex: getComputedStyle(document.documentElement).getPropertyValue('--codex').trim(),
+            flat: '#8a96a6', oracle: '#c9b458', price: '#e6edf3', faint: '#3a4656', line: '#1c2430', dim: '#7d8a99' };
+const data = await (await fetch('data/practice.json')).json();
+const hooks = data.hooks;
+const pools = Object.keys(data.pools);
+const colorOf = h => h.agent === 'claude' ? C.claude : h.agent === 'codex' ? C.codex : h.id === 'oracle' ? C.oracle : C.flat;
+const maxGen = Math.max(...hooks.filter(h => h.gen !== null).map(h => h.gen));
+const alphaOf = h => h.gen === null ? 1 : 0.25 + 0.75 * (h.gen / Math.max(1, maxGen));
+
+// KPIs
+const contestants = hooks.filter(h => h.gen !== null && h.ranked);
+const best = contestants.reduce((a, b) => (b.practice_bp > (a?.practice_bp ?? -1e9) ? b : a), null);
+const avg = id => pools.reduce((s, p) => s + data.pools[p].burden[id].points_bp, 0) / pools.length;
+const flatAvg = avg('flat-1%'), oracleAvg = avg('oracle');
+document.getElementById('k-gen').textContent = maxGen + 1;
+if (best) {
+  document.getElementById('k-best').textContent = best.practice_bp.toFixed(1) + ' bp';
+  document.getElementById('k-gap').textContent = Math.round(100 * (best.practice_bp - flatAvg) / (oracleAvg - flatAvg)) + '%';
+}
+
+// Replay
+const sel = document.getElementById('pool');
+pools.forEach(p => sel.add(new Option(`${p} · ${data.pools[p].swaps.toLocaleString()} swaps`, p)));
+const cv = document.getElementById('replay'), ctx = cv.getContext('2d');
+let cursor = 1, playing = false;
+function fit(c) { const r = devicePixelRatio || 1; c.width = c.clientWidth * r; c.height = c.getAttribute('height') * r; return r; }
+const fmt = s => `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}`;
+function drawReplay() {
+  const r = fit(cv), W = cv.width, H = cv.height, P = data.pools[sel.value];
+  ctx.clearRect(0, 0, W, H);
+  const tMax = P.price[P.price.length - 1][0], tNow = tMax * cursor;
+  const x = t => 50 * r + (W - 70 * r) * t / tMax;
+  // price panel
+  const top = 16 * r, mid = H * 0.38;
+  const px = P.price.map(p => p[1]), lo = Math.min(...px), hi = Math.max(...px);
+  const yP = v => top + (mid - top - 10 * r) * (1 - (v - lo) / ((hi - lo) || 1));
+  ctx.strokeStyle = C.price; ctx.lineWidth = 1.5 * r; ctx.beginPath();
+  P.price.forEach(([t, v], i) => { if (t > tNow) return; i ? ctx.lineTo(x(t), yP(v)) : ctx.moveTo(x(t), yP(v)); }); ctx.stroke();
+  ctx.fillStyle = C.dim; ctx.font = `${11 * r}px ui-sans-serif`; ctx.fillText('price', 8 * r, top + 10 * r);
+  // protection panel
+  const all = Object.values(P.lines).flat().map(p => p[1]);
+  const lo2 = Math.min(...all, 0), hi2 = Math.max(...all, 0);
+  const b0 = mid + 18 * r, b1 = H - 22 * r, yQ = v => b0 + (b1 - b0) * (1 - (v - lo2) / ((hi2 - lo2) || 1));
+  ctx.strokeStyle = C.line; ctx.lineWidth = r; ctx.beginPath(); ctx.moveTo(50 * r, yQ(0)); ctx.lineTo(W - 20 * r, yQ(0)); ctx.stroke();
+  ctx.fillStyle = C.dim; ctx.fillText('LP protection (bp)', 8 * r, b0 - 4 * r); ctx.fillText('0', 34 * r, yQ(0) + 4 * r);
+  for (const h of hooks) {
+    const L = P.lines[h.id]; if (!L) continue;
+    ctx.globalAlpha = alphaOf(h); ctx.strokeStyle = colorOf(h); ctx.lineWidth = (h.gen === maxGen || h.gen === null ? 2.2 : 1.2) * r;
+    if (h.id === 'oracle') ctx.setLineDash([6 * r, 5 * r]); else ctx.setLineDash([]);
+    ctx.beginPath(); let last = null;
+    L.forEach(([t, v], i) => { if (t > tNow) return; i ? ctx.lineTo(x(t), yQ(v)) : ctx.moveTo(x(t), yQ(v)); last = [t, v]; });
+    ctx.stroke();
+    if (last && (h.gen === maxGen || h.gen === null)) { ctx.fillStyle = colorOf(h); ctx.fillText(`${h.id} ${last[1].toFixed(0)}`, Math.min(x(last[0]) + 6 * r, W - 110 * r), yQ(last[1]) + 4 * r); }
+  }
+  ctx.globalAlpha = 1; ctx.setLineDash([]);
+  document.getElementById('clock').textContent = 't = ' + fmt(tNow) + ' after launch';
+}
+const legend = document.getElementById('legend');
+legend.innerHTML = [['flat 1% (human baseline)', C.flat], ['oracle (sees the future)', C.oracle], ['Claude Code', C.claude], ['Codex', C.codex]]
+  .map(([n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('') + '<span>fainter = earlier generation</span>';
+sel.onchange = () => { cursor = 1; drawReplay(); drawScatter(); };
+document.getElementById('play').onclick = () => {
+  if (playing) return; playing = true; cursor = 0; const t0 = performance.now();
+  const step = now => { cursor = Math.min(1, (now - t0) / 12000); drawReplay(); if (cursor < 1) requestAnimationFrame(step); else playing = false; };
+  requestAnimationFrame(step);
+};
+
+// Leaderboard
+const tb = document.querySelector('#board tbody');
+const rows = hooks.filter(h => h.gen !== null).sort((a, b) => b.gen - a.gen || b.practice_bp - a.practice_bp);
+const burdenAvg = id => pools.reduce((s, p) => s + data.pools[p].burden[id].burden_vol, 0) / pools.length;
+const winnerOf = g => rows.filter(h => h.gen === g && h.ranked).sort((a, b) => b.practice_bp - a.practice_bp)[0]?.id;
+tb.innerHTML = rows.map(h => {
+  const won = winnerOf(h.gen) === h.id, pruned = !won && h.gen < maxGen;
+  return `<tr><td><span class="dot" style="background:${colorOf(h)}"></span><span class="${pruned ? 'pruned' : ''}">${h.agent}</span></td><td>g${h.gen}</td>`
+    + `<td class="num">${h.ranked ? h.practice_bp.toFixed(2) : 'DQ'}</td><td class="num">${burdenAvg(h.id).toFixed(2)}%</td><td>${won ? 'generation winner' : pruned ? 'pruned' : ''}</td></tr>`;
+}).join('') + `<tr><td><span class="dot" style="background:${C.flat}"></span>flat 1%</td><td>–</td><td class="num">${flatAvg.toFixed(2)}</td><td class="num">1.00%</td><td>human baseline</td></tr>`
+  + `<tr><td><span class="dot" style="background:${C.oracle}"></span>oracle</td><td>–</td><td class="num">${oracleAvg.toFixed(2)}</td><td class="num">0.30%</td><td>upper bound</td></tr>`;
+
+// Scatter
+const sc = document.getElementById('scatter'), sx = sc.getContext('2d');
+function drawScatter() {
+  const r = fit(sc), W = sc.width, H = sc.height;
+  sx.clearRect(0, 0, W, H);
+  const pts = [];
+  for (const p of pools) for (const h of hooks) { const b = data.pools[p].burden[h.id]; if (b) pts.push({ h, p, x: b.burden_vol, y: b.points_bp }); }
+  const xMax = Math.max(1.5, ...pts.map(q => q.x)), yLo = Math.min(...pts.map(q => q.y)), yHi = Math.max(...pts.map(q => q.y));
+  const X = v => 40 * r + (W - 60 * r) * v / xMax, Y = v => 14 * r + (H - 40 * r) * (1 - (v - yLo) / ((yHi - yLo) || 1));
+  sx.strokeStyle = C.oracle; sx.setLineDash([5 * r, 5 * r]); sx.beginPath(); sx.moveTo(X(1), 10 * r); sx.lineTo(X(1), H - 24 * r); sx.stroke(); sx.setLineDash([]);
+  sx.fillStyle = C.dim; sx.font = `${11 * r}px ui-sans-serif`; sx.fillText('1% cap', X(1) + 4 * r, 22 * r); sx.fillText('burden on ordinary traders →', W - 190 * r, H - 6 * r); sx.fillText('protection ↑', 4 * r, 12 * r);
+  for (const q of pts) {
+    sx.globalAlpha = q.p === sel.value ? 1 : 0.28; sx.fillStyle = colorOf(q.h);
+    sx.beginPath(); sx.arc(X(q.x), Y(q.y), (q.h.gen === maxGen ? 5 : 3.5) * r, 0, 7); sx.fill();
+  }
+  sx.globalAlpha = 1;
+}
+
+// ENS (read live from Sepolia; names come from data/fleet.json, values from chain)
+async function loadEns() {
+  const el = document.getElementById('ens');
+  let fleet;
+  try { fleet = await (await fetch('data/fleet.json')).json(); } catch { el.textContent = 'ENS records go live when the fleet is registered on Sepolia (2026-12-05).'; return; }
+  const { createPublicClient, http } = await import('https://esm.sh/viem@2');
+  const { sepolia } = await import('https://esm.sh/viem@2/chains');
+  const { normalize } = await import('https://esm.sh/viem@2/ens');
+  const client = createPublicClient({ chain: sepolia, transport: http(fleet.rpc) });
+  const keys = ['hookpit.practice_bp', 'hookpit.burden', 'hookpit.status', 'hookpit.source_sha256'];
+  const lines = [];
+  for (const name of fleet.names) {
+    const vals = await Promise.all(keys.map(key => client.getEnsText({ name: normalize(name), key }).catch(() => null)));
+    const addr = await client.getEnsAddress({ name: normalize(name) }).catch(() => null);
+    const dead = !vals.some(v => v) && !addr;
+    lines.push(`<div class="${dead ? 'pruned' : ''}">${name}${dead ? ' <span class="k">(pruned)</span>' : ''}`
+      + (dead ? '' : `<br><span class="k">  score</span> ${vals[0] ?? '–'} <span class="k">burden</span> ${vals[1] ?? '–'} <span class="k">status</span> ${vals[2] ?? '–'}`
+      + (addr ? `<br><span class="k">  hook</span> <a href="https://sepolia.etherscan.io/address/${addr}">${addr.slice(0, 10)}…</a>` : '')) + '</div>');
+  }
+  el.innerHTML = lines.join('');
+}
+
+drawReplay(); drawScatter(); loadEns();
+addEventListener('resize', () => { drawReplay(); drawScatter(); });
+</script>
+</body>
+</html>

@@ -76,4 +76,4 @@ See [docs/agentic-markets/AI-USE.md](docs/agentic-markets/AI-USE.md).
 
 ## License
 
-To be decided before the repository is made public.
+Apache-2.0 (see `LICENSE`). Libraries under `contracts/lib/` keep their own licenses.
