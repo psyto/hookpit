@@ -97,6 +97,8 @@
 
   <div id="final-wrap" hidden><h2>Final exam: sealed launch days from another chain</h2><div class="stage" id="final"></div></div>
 
+  <div id="attack-wrap" hidden><h2>Attack round: each agent writes a trader to beat the other's hook</h2><div class="stage" id="attack"></div></div>
+
   <h2>Rules, stated up front</h2>
   <ul class="rules">
     <li><b>Score.</b> A toxic trade (positive 5-minute edge) does not happen if its edge is at most the fee. Fees above 0.3% taken from ordinary traders earn nothing.</li>
@@ -253,7 +255,29 @@ async function loadFinal() {
   document.getElementById('seal').innerHTML = `Final exam: unsealed after the freeze (2026-12-05 00:00 UTC). Results are <a href="#final-wrap">below</a>.`;
 }
 
-drawReplay(); drawScatter(); loadEns(); loadFinal();
+// Attack round (exhibition; shown once tools/attack.py has written data/attack.json)
+async function loadAttack() {
+  let a;
+  try { const r = await fetch('data/attack.json'); if (!r.ok) return; a = await r.json(); } catch { return; }
+  const usd = v => v === null || v === undefined ? '–' : (v < 0 ? '−$' : '$') + Math.abs(Math.round(v)).toLocaleString('en-US');
+  const bp = v => v === null || v === undefined ? '–' : (v > 0 ? '+' : '') + v.toFixed(2);
+  let h = `<p class="note" style="margin-top:0">An exhibition after the contest: each agent had 60 minutes to write a trader that profits against the rival's final hook. `
+    + `Measured on the sealed launch days. Profit = 5-minute markout minus the fee the hook charged. The contest ranking does not change.</p>`;
+  for (const [agent, r] of Object.entries(a.results)) {
+    const col = agent === 'claude' ? C.claude : C.codex;
+    h += `<div style="margin-top:12px"><b style="color:${col}">${agent}'s trader</b> → ${r.target.replace(/^H_/, '').replace(/_[0-9a-f]{8}$/, '')}: `
+      + (r.total.valid ? `<b>${usd(r.total.hook)}</b> against the hook (flat 1%: ${usd(r.total['flat-1%'])}, flat 0.3%: ${usd(r.total['flat-0.3%'])})` : '<b>invalid</b>') + `</div>`
+      + `<table style="margin-top:6px"><tr><th>Pool</th><th class="num">Orders</th><th class="num">Filled</th><th class="num">Profit vs hook</th><th class="num">vs flat 1%</th><th class="num">Defender, no attack (bp)</th><th class="num">Defender, under attack (bp)</th></tr>`;
+    for (const [n, p] of Object.entries(r.pools)) {
+      h += `<tr><td>${n.replace(/^robinhood_/, '')}${p.valid ? '' : ' (invalid)'}</td><td class="num">${p.orders}</td><td class="num">${p.filled ?? '–'}</td><td class="num">${usd(p.pnl_usd)}</td><td class="num">${usd(p.flat1)}</td>`
+        + `<td class="num">${bp(p.def_without)}</td><td class="num">${bp(p.def_with)}${p.def_cap === false ? ' (over cap)' : ''}</td></tr>`;
+    }
+    h += '</table>';
+  }
+  document.getElementById('attack').innerHTML = h; document.getElementById('attack-wrap').hidden = false;
+}
+
+drawReplay(); drawScatter(); loadEns(); loadFinal(); loadAttack();
 addEventListener('resize', () => { drawReplay(); drawScatter(); });
 </script>
 </body>

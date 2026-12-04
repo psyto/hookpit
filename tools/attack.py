@@ -517,6 +517,16 @@ def final(mode):
     lines += ["", "Per-pool detail, including the defender's protection with and without the attacker: `<agent>.final.md` beside this file.", ""]
     for a in AGENTS:
         open(os.path.join(OUT, f"{a}.final_{mode}.md"), "w").write(open(os.path.join(ws(a), "final.attack.md")).read())
+    # デモのページ用(本番だけ)
+    site = dict(mode=mode, results={a: dict(target=allres[a]["target"], total=allres[a]["total"],
+                                            pools={n: dict(valid=r["valid"], filled=r.get("hook", {}).get("filled"), orders=r["orders"],
+                                                           pnl_usd=r.get("hook", {}).get("pnl_usd"), flat1=r.get("flat-1%", {}).get("pnl_usd"),
+                                                           flat03=r.get("flat-0.3%", {}).get("pnl_usd"),
+                                                           def_without=r["defender_bp_without_attack"], def_with=r.get("hook", {}).get("defender_bp"),
+                                                           def_cap=r.get("hook", {}).get("defender_within_cap"))
+                                                    for n, r in allres[a]["pools"].items()}) for a in AGENTS})
+    sp = os.path.join(HERE, "site", "data", "attack.json") if mode == "exam" else os.path.join(OUT, "attack_site_practice.json")
+    json.dump(site, open(sp, "w"), indent=1)
     open(os.path.join(OUT, f"attack_{mode}.md"), "w").write("\n".join(lines) + "\n")
     print("\n".join(lines))
 
