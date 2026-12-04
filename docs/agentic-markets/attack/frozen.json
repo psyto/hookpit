@@ -1,0 +1,12 @@
+{
+ "claude": {
+  "sha256": "361b7cdc8f320489a43df563cd6dd2d3faaa2885107c2f9750c60e5d16cc2ed9",
+  "target": "H_codex_g6_3c16e82a",
+  "frozen_at": "2026-12-04T23:05:39Z"
+ },
+ "codex": {
+  "sha256": "bf426e318f0aae8ca649fdf51bffba2c82d1b5843289d18ffe8250db5ef44ac7",
+  "target": "H_claude_g6_a9faabe3",
+  "frozen_at": "2026-12-04T23:05:39Z"
+ }
+}

@@ -469,7 +469,7 @@ PROMPT = ("Read BRIEF.md in the current directory and follow it. You have about 
           "until the time is nearly up. Your final answer is attacker.py when you stop.")
 
 
-def run(minutes=60):
+def run(minutes=60, agents=AGENTS):
     import arena as A
     import threading
     res = {}
@@ -488,7 +488,7 @@ def run(minutes=60):
         t = time.time()
         r = subprocess.run(cmd, cwd=d, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=A.agent_env(a) if hasattr(A, "agent_env") else None)
         res[a] = dict(rc=r.returncode, minutes=round((time.time() - t) / 60, 1))
-    th = [threading.Thread(target=one, args=(a,)) for a in AGENTS]
+    th = [threading.Thread(target=one, args=(a,)) for a in agents]
     [x.start() for x in th]; [x.join() for x in th]
     print(res)
     return res
@@ -539,6 +539,11 @@ if __name__ == "__main__":
         serve()
     elif c == "run":
         run(int(sys.argv[2]) if len(sys.argv) > 2 else 60)
+    elif c == "resume":
+        # 外の事情で早く止まった agent を、同じ作業場所で残りの時間だけ 1 回再開する(世代と同じ規則)
+        a, left = sys.argv[2], int(sys.argv[3])
+        os.replace(os.path.join(ws(a), "agent.log"), os.path.join(ws(a), "agent.part1.log"))
+        run(left, (a,))
     elif c == "freeze":
         freeze()
     elif c == "final":

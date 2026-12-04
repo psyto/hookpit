@@ -1,0 +1,1 @@
+Read BRIEF.md in the current directory and follow it. You have about 45 minutes. Work on your own: there is no one to answer questions. Write your trader in attacker.py, get it scored as BRIEF.md explains, improve it, and keep improving until the time is nearly up. Your final answer is attacker.py when you stop.

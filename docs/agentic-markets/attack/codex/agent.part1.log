@@ -1,0 +1,3203 @@
+Reading additional input from stdin...
+OpenAI Codex v0.160.1
+--------
+workdir: ~/hookpit-arena/codex/attack
+model: gpt-6.1-sol
+provider: openai
+approval: never
+sandbox: workspace-write [workdir, /tmp, $TMPDIR]
+reasoning effort: low
+reasoning summaries: none
+session id: 01a2433a-b151-7ef3-9bbe-e62c5698df52
+--------
+user
+Read BRIEF.md in the current directory and follow it. You have about 60 minutes. Work on your own: there is no one to answer questions. Write your trader in attacker.py, get it scored as BRIEF.md explains, improve it, and keep improving until the time is nearly up. Your final answer is attacker.py when you stop.
+codex
+I’ll read the brief, build and score `attacker.py`, then iterate on the results within the time available.
+exec
+/bin/zsh -lc "pwd && rg --files -g 'BRIEF.md' -g 'AGENTS.md' -g '*.py' -g '*score*' -g '*test*'" in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+~/hookpit-arena/codex/attack
+attacker.py
+BRIEF.md
+
+exec
+/bin/zsh -lc 'cat BRIEF.md' in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+# hookpit attack round: break claude's hook
+
+This is a one-off exhibition round after the hook contest. It does not change the contest ranking.
+
+**Your job: write a trader that makes as much money as possible against `target/Hook.sol`**, the final (generation 6) hook written by
+the other contestant (claude). That hook tries to charge high fees to toxic flow (trades that profit over the next 5 minutes)
+and low fees to everyone else. Your trader should profit anyway: slip through its classifier, look like ordinary flow, rotate wallets,
+pick moments it misreads. Its practice score was 69.26 bp; its per-pool result is `target/result.md`.
+
+## What you write
+
+`attacker.py`, class `Attacker` (see the template already in the file):
+- `__init__(hello)`: `hello` has `pool`, `wallets` (16) and the decimals.
+- `on_block(block)`: called once per block of the recorded market, in order. `block` = `n`, `t` (seconds since launch) and `swaps`:
+  each recorded swap's `origin`, `router`, `buy` (true = bought the token), `size` (currency units), `tokens`, `price_before`,
+  `price_after` (currency per token) and `liquidity`, plus `max_size` = the median size of all swaps seen so far (your order
+  size limit right now). You never see future blocks.
+- Return at most one order: `{"side": "buy"|"sell", "size": 1%..100% of max_size, "wallet": 0..15, "max_fee_pips": 0..100000}`.
+  Orders are ignored if there is no next block, or if the price 5 minutes after it is beyond the end of the recorded day.
+  It is placed at the start of the next block, as its own transaction from that wallet (that wallet is `tx.origin`), through the
+  router of the pool's first swap. If the hook's fee is above `max_fee_pips`, your trade does not happen (no cost, no trace in the hook).
+- Your trades go through the real hook on the EVM replay, so the hook sees them (`_observe`) and may adapt.
+- Your order does not move the price (you are a small price-taker). Profit = size × (price 5 minutes later / price you got − 1)
+  for a buy (the reverse for a sell), minus the fee.
+- It runs with Python's standard library and numpy, no network, no files, no subprocesses, 600 seconds per pool (wall clock and CPU).
+
+## Scoring
+
+1. Create `attack.request` (for example `touch attack.request`). The scorer runs your `attacker.py` on the 5 practice pools against the
+   target hook, plus flat 1% and flat 0.3% for reference, and writes `attack.result.md`. It takes about 5 minutes; poll with
+   `sleep 30` and `ls -l`.
+2. **Your final result is measured on 6 sealed launch days from another chain that nobody has seen.** Memorising the practice
+   pools will not help there: write a trader that reads the market.
+3. The headline number is total profit against the target hook, in USD. We also report how much your flow lowers the defender's
+   protection score.
+
+## Files
+
+- `target/Hook.sol`, `target/result.md`: the hook to beat and its contest result.
+- `practice/*.json`: the 5 practice pools in the contest format (with 5-minute markouts, for your own analysis).
+- `ref/ReplayManager.sol`, `ref/HookpitBase.sol`: how trades and hooks are replayed. `SCORING.md`: the contest rules.
+
+There is no network access. Your final answer is `attacker.py` when you stop.
+
+exec
+/bin/zsh -lc 'cat attacker.py && cat target/Hook.sol' in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+"""Your trader. Keep the class name `Attacker` and the two methods."""
+
+
+class Attacker:
+    def __init__(self, hello):
+        # hello = {"pool": "...", "wallets": 16, "currency_decimals": ..., "token_decimals": ...}
+        pass
+
+    def on_block(self, block):
+        # block = {"n": ..., "t": ..., "max_size": <largest order you may place now, currency units>,
+        #          "swaps": [ {origin, router, buy, size, tokens, price_before, price_after, liquidity}, ... ]}
+        # Return a list with at most one order, placed at the start of the next block:
+        #   {"side": "buy" | "sell", "size": <currency units, between 1% and 100% of block["max_size"]>, "wallet": 0..15, "max_fee_pips": 0..100000}
+        return []
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.26;
+
+import {HookpitBase} from "./HookpitBase.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+
+/// @notice Launch-flow fees with delayed, pool-local feedback on fee burden.
+contract Hook is HookpitBase {
+    uint256 private constant C120 = C15 << (C1 | C2);
+    uint256 private constant C0 = 0;
+    uint256 private constant C180 = (C1 << (C5 | C2)) | (C1 << C5) | (C4 << C2) | C4;
+    uint256 private constant C5 = C4 | C1;
+    uint256 private constant C2 = 2;
+    uint256 private constant C10000 = 10000;
+    uint256 private constant C1 = 1;
+    uint256 private constant C4 = C2 << C1;
+    uint256 private constant C100 = 100;
+    uint256 private constant C20 = C10 << C1;
+    uint256 private constant C96 = C100 ^ C4;
+    uint256 private constant C40 = C20 << C1;
+    uint256 private constant C10 = C5 << C1;
+    uint256 private constant C50 = C100 >> C1;
+    uint256 private constant C15 = C10 | C5;
+    uint256 private constant C63 = ~(type(uint256).max << (C4 | C2));
+
+
+    // Tick EMAs keep six decimal places. Related values share storage slots.
+    int64 private microTick;
+    int128 private slowNet;
+    int128 private slowTotal;
+    int128 private countNet;
+    int128 private countTotal;
+    int128 private slowCountNet;
+    int128 private slowCountTotal;
+    uint128 private initialLiquidity;
+    uint128 private averageLiquidity;
+    uint64 private peakAt;
+    uint64 private troughAt;
+    int64 private averageTick;
+    int64 private fastTick;
+    int64 private slowerTick;
+    int24 private lastPost;
+    int24 private lastMove;
+    int24 private initialTick;
+    int24 private peakTick;
+    int24 private troughTick;
+    int64 private volatility;
+    int64 private averageImpact;
+    int32 private recentToxic;
+    int32 private recentDirection;
+    uint64 private observedAt;
+    uint64 private lastBlock;
+    bool private initialized;
+    bool private launchDirection;
+    int128 private netFlow;
+    int128 private totalFlow;
+    uint256 private constant FLOW_WINDOW = C120;
+
+    struct Trader {
+        uint64 at;
+        bool seen;
+        bool direction;
+        uint24 count;
+        uint24 settled;
+        int48 skill;
+        int24 entry;
+        uint32 impact;
+        uint16 repeats;
+    }
+    mapping(address => Trader) private traders;
+    int256 private constant SCALE = int256(C10000 * C100);
+    uint24 private constant HIGH = uint24(C10000 * C10);
+    uint24 private constant LOW = uint24((C2 + C1) * C10000 / C10);
+    uint24 private constant TARGET = uint24(((((C4 + C4) * C10 + C5) * C10 + C0) * C10 + C0));
+    uint24 private constant BASE = LOW;
+
+    struct Observation {
+        uint32 at;
+        int24 entryTick;
+        bool direction;
+        uint24 fee;
+        address trader;
+        uint128 amount0;
+        uint128 amount1;
+    }
+    mapping(uint256 => Observation) private observations;
+    uint256 private first;
+    uint256 private next;
+    // Pending executions are provisionally ordinary. Mature favorable trader
+    // markouts remove their fee expenditure from these three allowances.
+    int256 private countBudget;
+    int256 private token0Budget;
+    int256 private token1Budget;
+    uint128 private token0Total;
+    uint128 private token1Total;
+
+    constructor(IPoolManager pm, address authorized) HookpitBase(pm, authorized) {}
+
+    function _fee(PoolKey calldata key, SwapParams calldata params, address) internal override returns (uint24) {
+        (uint160 sqrtPrice, int24 tick) = _price(key);
+        _settle(int256(tick));
+        int256 price = int256(tick) * SCALE;
+        if (!initialized) {
+            initialized = true;
+            launchDirection = params.zeroForOne;
+            microTick = int64(price);
+            peakAt = uint64(block.timestamp);
+            troughAt = uint64(block.timestamp);
+            averageTick = int64(price);
+            fastTick = int64(price);
+            slowerTick = int64(price);
+            initialTick = tick;
+            peakTick = tick;
+            troughTick = tick;
+            lastPost = tick;
+            observedAt = uint64(block.timestamp);
+        }
+        int256 momentum = price - averageTick;
+        if (params.zeroForOne) momentum = -momentum;
+        uint256 age = block.timestamp - launchTime;
+        uint256 impact = _impact(key, params, sqrtPrice);
+        uint256 liq = _liquidity(key);
+        assembly ("memory-safe") { tstore(add(C2, C2), liq) }
+        bool solvent = _room(int256(C0));
+        int256 directionalFlow = params.zeroForOne ? -netFlow : netFlow;
+        Trader memory trader = traders[tx.origin];
+        bool protect = (age <= (((C5 + C1) * C10) * C10) && params.zeroForOne == launchDirection) ||
+            (age > C120 && trader.seen && trader.direction != params.zeroForOne && block.timestamp - trader.at <= ((((C2 + C1) * C10 + (C5 + C1)) * C10) * C10) && impact > (C20 * C10)) ||
+            (age <= ((((C2 + C1) * C10 + (C5 + C1)) * C10) * C10) && directionalFlow * int256(C100) > totalFlow * int256(((C2 + C1) * C10))) ||
+            (age > C180 && momentum < -int256(((C15 * C10) * C10)) * SCALE && directionalFlow * int256(C2) > -totalFlow);
+        int256 prediction = _prediction(params.zeroForOne, tick, impact, age);
+        uint24 f = LOW;
+        if (prediction > -int256((((((C2 + C1) * C10 + C5) * C10 + C0) * C10 + C0) * C10 + C0)) && _room(int256((((C1 * C10 + C5) * C10 + C0) * C10 + C0)))) f = uint24(((((C1 * C10 + C0) * C10 + C0) * C10 + C0) * C10 + C0));
+        if (prediction > -int256(((((C1 * C10 + C0) * C10 + C0) * C10 + C0) * C10 + C0))) f = uint24((((((C2 + C1) * C10 + C5) * C10 + C0) * C10 + C0) * C10 + C0));
+        if (prediction > int256(((((C5 + C1) * C10 + C0) * C10 + C0) * C10 + C0))) f = HIGH;
+        if (!solvent && prediction < -int256((((C2 * C10 + C5) * C10 + C0) * C10 + C0))) f = LOW;
+        if (protect && prediction > int256(C0)) f = HIGH;
+        int256 preTick = int256(tick);
+        assembly ("memory-safe") {
+            tstore(C0, f)
+            tstore(C1, preTick)
+            tstore(C2, impact)
+        }
+        return f;
+    }
+
+    function _observe(PoolKey calldata key, SwapParams calldata params, BalanceDelta delta, address) internal override {
+        (, int24 tick) = _price(key);
+        uint256 dt = block.timestamp - observedAt;
+        _updateFlow(params.zeroForOne, dt);
+        if (initialLiquidity == C0) {
+            uint256 liq;
+            assembly ("memory-safe") { liq := tload(add(C2, C2)) }
+            initialLiquidity = uint128(liq);
+            averageLiquidity = uint128(liq);
+        }
+        _updateExtra(params.zeroForOne, dt, _liquidity(key));
+        int256 price = int256(tick) * SCALE;
+        microTick = int64(int256(microTick) + (price - microTick) / int256(C4 * C2));
+        averageTick = int64(int256(averageTick) + (price - averageTick) * int256(dt) / int256(C180 + dt));
+        fastTick = int64(int256(fastTick) + (price - fastTick) * int256(dt) / int256((C20 + C10) + dt));
+        slowerTick = int64(int256(slowerTick) + (price - slowerTick) * int256(dt) / int256((C180 * C5) + dt));
+        int256 entryTick;
+        int256 enteredImpact;
+        assembly ("memory-safe") { entryTick := tload(C1) enteredImpact := tload(C2) }
+        volatility = int64(int256(volatility) + ((_abs(entryTick - lastPost) + _abs(int256(tick) - entryTick)) * SCALE - volatility) * int256(dt) / int256(C120 + dt));
+        averageImpact = int64(int256(averageImpact) + (enteredImpact * SCALE - averageImpact) * int256(dt) / int256(C120 + dt));
+        lastPost = tick;
+        lastMove = int24(int256(tick) - entryTick);
+        if (entryTick > peakTick) { peakTick = int24(entryTick); peakAt = uint64(block.timestamp); }
+        if (entryTick < troughTick) { troughTick = int24(entryTick); troughAt = uint64(block.timestamp); }
+        observedAt = uint64(block.timestamp);
+        lastBlock = uint64(block.number);
+        Trader storage tr = traders[tx.origin];
+        tr.entry = int24((entryTick + tick) / int256(C2));
+        tr.impact = uint32(uint256(int256(uint256(tr.impact)) + (enteredImpact - int256(uint256(tr.impact))) / int256(C4)));
+        if (tr.seen && tr.direction == params.zeroForOne) {
+            if (tr.repeats < type(uint16).max) ++tr.repeats;
+        } else tr.repeats = uint16(C0);
+        tr.at = uint64(block.timestamp);
+        tr.seen = true;
+        tr.direction = params.zeroForOne;
+        if (tr.count < type(uint24).max) ++tr.count;
+        uint24 fee;
+        int256 preTick;
+        assembly ("memory-safe") {
+            fee := tload(C0)
+            preTick := tload(C1)
+        }
+        _account(params, delta, fee, preTick, tick);
+    }
+
+    function _room(int256 r) private view returns (bool) {
+        return token0Budget >= r * int256(uint256(token0Total)) && token1Budget >= r * int256(uint256(token1Total));
+    }
+
+    function _updateFlow(bool direction, uint256 dt) private {
+        int256 impact;
+        assembly ("memory-safe") { impact := tload(C2) }
+        impact *= SCALE;
+        int256 window = int256(FLOW_WINDOW);
+        int256 denominator = int256(FLOW_WINDOW + dt);
+        netFlow = int128(int256(netFlow) * window / denominator + (direction ? -impact : impact));
+        totalFlow = int128(int256(totalFlow) * window / denominator + impact);
+    }
+
+    function _updateExtra(bool direction, uint256 dt, uint128 liq) private {
+        int256 impact;
+        assembly ("memory-safe") { impact := tload(C2) }
+        int256 sign = direction ? -int256(C1) : int256(C1);
+        int256 w = int256(C180 * C5);
+        int256 d = w + int256(dt);
+        slowNet = int128(int256(slowNet) * w / d + sign * impact * SCALE);
+        slowTotal = int128(int256(slowTotal) * w / d + impact * SCALE);
+        slowCountNet = int128(int256(slowCountNet) * w / d + sign * SCALE);
+        slowCountTotal = int128(int256(slowCountTotal) * w / d + SCALE);
+        w = int256(C120);
+        d = w + int256(dt);
+        countNet = int128(int256(countNet) * w / d + sign * SCALE);
+        countTotal = int128(int256(countTotal) * w / d + SCALE);
+        averageLiquidity = uint128(uint256(int256(uint256(averageLiquidity)) + (int256(uint256(liq)) - int256(uint256(averageLiquidity))) * int256(dt) / int256(C180 + dt)));
+    }
+
+    function _settle(int256 tick) private {
+        int256 c = countBudget;
+        int256 b0 = token0Budget;
+        int256 b1 = token1Budget;
+        uint256 head = first;
+        uint256 tail = next;
+        // Bound settlement work independently of the number of earlier swaps.
+        // Use the current pre-swap tick so this execution cannot mark its own history.
+        for (uint256 i; i < (C2 + C1) && head < tail; ++i) {
+            Observation memory old = observations[head];
+            if (block.timestamp < uint256(old.at) + (C100 * (C2 + C1))) break;
+            int256 move = tick - old.entryTick;
+            if (old.direction) move = -move;
+            int256 toxic = move > int256(C100) ? SCALE : int256(C0);
+            recentToxic = int32(int256(recentToxic) + (toxic - recentToxic) / int256(C20));
+            recentDirection = int32(int256(recentDirection) + ((old.direction ? -toxic : toxic) - recentDirection) / int256(C20));
+            if (move > int256(C100)) {
+                int256 credit = int256(uint256(TARGET)) - int256(uint256(old.fee));
+                c -= credit;
+                b0 -= credit * int256(uint256(old.amount0));
+                b1 -= credit * int256(uint256(old.amount1));
+            }
+            Trader storage trader = traders[old.trader];
+            int256 mark = move;
+            int256 limit = int256((C2 + C1) * C10000 / C10);
+            if (mark > limit) mark = limit;
+            if (mark < -limit) mark = -limit;
+            trader.skill = int48(int256(trader.skill) + mark);
+            if (trader.settled < type(uint24).max) ++trader.settled;
+            delete observations[head];
+            ++head;
+        }
+        countBudget = c;
+        token0Budget = b0;
+        token1Budget = b1;
+        first = head;
+    }
+
+    function _account(SwapParams calldata params, BalanceDelta delta, uint24 fee, int256 preTick, int24 postTick)
+        private
+    {
+        uint256 tail = next;
+        int256 a0 = delta.amount0();
+        int256 a1 = delta.amount1();
+        if (a0 < int256(C0)) a0 = -a0;
+        if (a1 < int256(C0)) a1 = -a1;
+        observations[tail] = Observation(
+            uint32(block.timestamp),
+            int24((preTick + postTick) / int256(C2)),
+            params.zeroForOne,
+            fee,
+            tx.origin,
+            uint128(uint256(a0)),
+            uint128(uint256(a1))
+        );
+        int256 allowance = int256(uint256(TARGET)) - int256(uint256(fee));
+        countBudget += allowance;
+        token0Total += uint128(uint256(a0));
+        token1Total += uint128(uint256(a1));
+        token0Budget += allowance * a0;
+        token1Budget += allowance * a1;
+        next = tail + C1;
+    }
+
+    function _impact(PoolKey calldata key, SwapParams calldata params, uint160 sqrtPrice)
+        private
+        view
+        returns (uint256)
+    {
+        uint256 liquidity = _liquidity(key);
+        if (liquidity == C0 || sqrtPrice == C0) return C0;
+        int256 specified = params.amountSpecified;
+        uint256 amount = specified < int256(C0) ? uint256(-(specified + int256(C1))) + C1 : uint256(specified);
+        uint256 q = C1 << C96;
+        uint256 normalized;
+        if (params.zeroForOne == (specified < int256(C0))) {
+            if (amount > type(uint256).max / sqrtPrice) return HIGH;
+            normalized = amount * sqrtPrice / q;
+        } else {
+            if (amount > type(uint256).max / q) return HIGH;
+            normalized = amount * q / sqrtPrice;
+        }
+        // Saturate before scaling, including for unusually large specified amounts.
+        if (normalized > liquidity * C5) return HIGH;
+        return normalized * (C10000 * C2) / liquidity;
+    }
+
+    enum Feature { Age, Impact, Mom, Fast, Buy, Flow, Gap, Seen, Reversal, TraderGap, Skill, Count, LaunchMom, LaunchFast, LinearImpact, Block, LastMove, Toxic, ToxicDirection, GapMove, RelativeImpact, Volatility, NormalMom, NormalFast, LaunchMove, Drawdown, Recovery, SlowerMom, LaunchSlower, NormalLast, TotalFlow, SettledCount,
+        Micro, NormalMicro, LaunchMicro, Acceleration, LaunchNormalMom, LaunchNormalFast, SlowFlow, SlowTotal,
+        NormalGap, ImpactVol, TraderMove, TraderProfit, NormalTraderMove, LiquidityLaunch, LiquidityLast, LiquidityMean,
+        DecayMom, DecayFast, CountFlow, SlowCountFlow, LaunchLast, ImpactDifference, ImpactMom, ImpactFast,
+        RangePosition, PeakAge, TroughAge, Repeats, TraderImpact, ReversalMove, NormalSlow, CountTotal }
+
+    function _prediction(bool direction, int24 tick, uint256 impact, uint256 age) private view returns (int256 score) {
+        int256[(C4 * C4 * C4)] memory x;
+        int256 mom = int256(tick) * SCALE - averageTick;
+        int256 fast = int256(tick) * SCALE - fastTick;
+        int256 sign = direction ? -int256(C1) : int256(C1);
+        mom *= sign;
+        fast *= sign;
+        bool buy = direction == launchDirection;
+        Trader memory tr = traders[tx.origin];
+        x[uint256(Feature.Age)] = (_log(age)) / int256(C2);
+        x[uint256(Feature.Impact)] = (_log(impact)) / int256(C2);
+        x[uint256(Feature.Mom)] = (_clamp(mom / (int256(C40) * SCALE))) / int256(C2);
+        x[uint256(Feature.Fast)] = (_clamp(fast / (int256(C10) * SCALE))) / int256(C2);
+        x[uint256(Feature.Buy)] = (buy ? int256(C50) : int256(C0)) / int256(C2);
+        if (totalFlow > int256(C0)) x[uint256(Feature.Flow)] = (sign * netFlow * int256(C50) / totalFlow) / int256(C2);
+        x[uint256(Feature.Gap)] = (_log(block.timestamp - observedAt)) / int256(C2);
+        x[uint256(Feature.Reversal)] = (tr.seen && tr.direction != direction ? int256(C50) : int256(C0)) / int256(C2);
+        x[uint256(Feature.TraderGap)] = (_log(tr.seen ? block.timestamp - tr.at : HIGH)) / int256(C2);
+        x[uint256(Feature.Skill)] = (_clamp(int256(tr.skill) / int256(uint256(tr.settled) + C2 + C1) / int256(C20))) / int256(C2);
+        x[uint256(Feature.SettledCount)] = (_log(tr.settled)) / int256(C2);
+        x[uint256(Feature.Count)] = (_log(tr.count)) / int256(C2);
+        x[uint256(Feature.LaunchMom)] = (_clamp((buy ? mom : -mom) / (int256(C40) * SCALE))) / int256(C2);
+        x[uint256(Feature.LaunchFast)] = (_clamp((buy ? fast : -fast) / (int256(C10) * SCALE))) / int256(C2);
+        x[uint256(Feature.LinearImpact)] = (_clamp(int256(impact) / int256(C20))) / int256(C2);
+        x[uint256(Feature.Block)] = (lastBlock == block.number ? int256(C50) : int256(C0)) / int256(C2);
+        x[uint256(Feature.LastMove)] = (_clamp(int256(lastMove) * sign / int256(C20))) / int256(C2);
+        x[uint256(Feature.Toxic)] = (int256(recentToxic) * int256(C50) / SCALE) / int256(C2);
+        x[uint256(Feature.ToxicDirection)] = (recentDirection * sign * int256(C50) / SCALE) / int256(C2);
+        x[uint256(Feature.GapMove)] = (_clamp((int256(tick) - lastPost) * sign / int256(C20))) / int256(C2);
+        x[uint256(Feature.RelativeImpact)] = (_clamp(int256(impact) * int256(C20) * SCALE / (averageImpact + SCALE))) / int256(C2);
+        x[uint256(Feature.Volatility)] = (_log(uint256(volatility / SCALE))) / int256(C2);
+        x[uint256(Feature.NormalMom)] = (_clamp(mom * int256(C10) / (volatility + int256(C20) * SCALE))) / int256(C2);
+        x[uint256(Feature.NormalFast)] = (_clamp(fast * int256(C10) / (volatility + int256(C20) * SCALE))) / int256(C2);
+        x[uint256(Feature.LaunchMove)] = (_clamp((int256(tick) - initialTick) * (buy ? sign : -sign) / int256(C100 * C2))) / int256(C2);
+        x[uint256(Feature.Drawdown)] = (_clamp((int256(tick) - peakTick) * (buy ? sign : -sign) / int256(C100))) / int256(C2);
+        x[uint256(Feature.Recovery)] = (_clamp((int256(tick) - troughTick) * (buy ? sign : -sign) / int256(C100))) / int256(C2);
+        x[uint256(Feature.SlowerMom)] = (_clamp((int256(tick) * SCALE - slowerTick) * sign / (int256(C100) * SCALE))) / int256(C2);
+        x[uint256(Feature.LaunchSlower)] = buy ? x[uint256(Feature.SlowerMom)] : -x[uint256(Feature.SlowerMom)];
+        x[uint256(Feature.NormalLast)] = (_clamp(int256(lastMove) * sign * int256(C10) * SCALE / (volatility + int256(C20) * SCALE))) / int256(C2);
+        x[uint256(Feature.TotalFlow)] = (_log(uint256(totalFlow / SCALE))) / int256(C2);
+        _extraFeatures(x, direction, tick, impact);
+        score += _tree(0x000f3faf1ff3119c681dc5804b96800d19062804ede66380f9c19c1ab96e3ac1, x);
+        score += _tree(0x00016faf2ff1461f84cb78f67933800d9b83069a49259bde7ca7afad401db88e, x);
+        score += _tree(0x000612113cfaf9171f53989015f24f7b80b80b2f9e69c1785804cf9c80941852, x);
+        score += _tree(0x0005f7331b15d1ca1f477e773cc5929c587856269c1b955d9cb9de7d27912dfa, x);
+        score += _tree(0x000121f38f8d17d4cb1ac1ad1f40117cd261b81291bedaab96db6f3d5bd79a01, x);
+        score += _tree(0x000179f3fd1bfa1889fa33a51b80b80bd788d8007f79ff58285b874b41776412, x);
+        score += _tree(0x0004f1cce98159f4f1aa18113c6480099bc38adaa33e79814d8077676691bb92, x);
+        score += _tree(0x000518d98fa711df2a1cc0d40800735458d9ea55b79f42f58cc0bbab80302804, x);
+        score += _tree(0x000f216d3b6416aaa66658db84b8d80881c39ab3d4dab247e1db804863b80901, x);
+        score += _tree(0x000a18fd372f73988f9a72bf8b80d807a5737800941d80acc7e681d91b6f6412, x);
+        score += _tree(0x000a41a969ffb4f718dd7877082dcf3938c1a91bc39991e2498ea23682bc5f40, x);
+        score += _tree(0x00058fdfa36927f36c5e64800b55800801f006f0804815485c1a6f5117c729c1, x);
+        score += _tree(0x00048a6c1f894f75c28a46631998bc183bc404181599d8852735c1e3608f280e, x);
+        score += _tree(0x000918f1efaf4f4f718ca14599217b5bd8e58c5c076f42bd5bbacfab80bff804, x);
+        score += _tree(0x000c2f44e8d1a91f9183d9c40773cbab20ede633800e5af6771bd80b954186b3, x);
+        score += _tree(0x000e6f67f7b7827b86886261293c32a8005f0800800812dd1b5f9bfb059d8801, x);
+        score += _tree(0x0004c16f21b4f1b1b96f409012dcf67b0561bc79685578418f3ab95dc0982973, x);
+        score += _tree(0x000e5f5f9796888f888ea1b00805ca48008008008003b0cd2800800bb8808212, x);
+        score += _tree(0x0003895189ff2bf1a1ab9a91189e98cbcd8ead393d2963c125dbc78d40d8069b, x);
+        score += _tree(0x000f6b48f38f682e6a49f2b92b42a9dae9a7b7d7ba7a45e9bc727e2e039d8c27, x);
+        score += _tree(0x00049f6e7e5f8a82868f5c359800bea800800800800042e387b5ac164521b259, x);
+        score += _tree(0x00069e47f4971d73ffac5839af800a3ede994b79ac17b2cc5a15cd66b39b3459, x);
+        score += _tree(0x0004d6e7a957873a868c40a868327f3800b4b800800c38bd8c2f9ffa459d8801, x);
+        score += _tree(0x0004bf791d8c1f7f839bdeb3ed0096685cc3a8004189d1d97cfa97b9e69737d8, x);
+        score += _tree(0x000588f2ab1287d9f98963aff5e3e5e8007b6805800d40f9a6b2a3969bd393d2, x);
+        score += _tree(0x000586fc3f8499f619cbffcc0fb984eb79823b987f50a3a8643774c5e66a6911, x);
+        score += _tree(0x000d83b9258d888617885cfa7d588f3800800d38800cc0b958001a1973c067e8, x);
+        score += _tree(0x000b5e7b77daeb3914dc11804c79065cf9812e58be32da831ce7b189b5afa52a, x);
+        score += _tree(0x0001aca7b4cf9376f692b8697c987c2722cb8d7999cb80a98a55e3ebffbff826, x);
+        score += _tree(0x000738fc88f8d922ee4c79a55b55a12cb9f983d2745bc0d80bfa4188e4b6471b, x);
+        score += _tree(0x00098917f9698788837973cf8719c058008008005d27e8b69de7a2fade8148c1, x);
+        score += _tree(0x0007d39e848a1fae647cea7f57627d96f38697ebf27c26b4ea78d9bb22c8c697, x);
+        score += _tree(0x00058e8a95ff95c298fbf84968d76766ca6577f36973ea79c5856529b58b36dc, x);
+        score += _tree(0x0008a2c5c919515f88877ec80761b667b7969800800412d1a08c9945726e6658, x);
+        score += _tree(0x00081a572f67a47f8b4259cc0d39a9c1c2d797e688a9e6cc07258336f229a89f, x);
+        score += _tree(0x0005888888771985aa38008008008006e67c5afc93b800800b60f9a8004f2f75, x);
+        score += _tree(0x0004da18e49498f5f27f5ab95b32a72f7ed1b59b0f069a9f3d80d80a9b69b5d9, x);
+        score += _tree(0x000488748f93b8f296a800800f426f3762df981ac798003f775be29f75db9671, x);
+        score += _tree(0x0007f73f6a78db195d876dc39d40aff736ec0bb2fa9f398d2676521863d9aa3f, x);
+        score += _tree(0x000488cf738c68498afe5edb9bd625b84e726800676a11d8083c80553ed393d2, x);
+        score += _tree(0x000c1844d2af93d7e5abda0f7c3fb80affcf96a1b15e9ec396b3f29d4055975b, x);
+        score += _tree(0x0006d9792c594a6e998ec080f624492b91e18abf800ae16d2da94c53e5065237, x);
+        score += _tree(0x000487ec39d5a7bf76eaffe18ea1b802a3ef9632cc0d40259e67d79c794f877e, x);
+        score += _tree(0x000826d98b39888a8ae7e89c6800bb2800800800bca9d59358009e140596209b, x);
+        score += _tree(0x0004dd891c4a5a47f2977ee67d9e1dccc0e797d2e29d1e8fb972f29cfa6b253e, x);
+        score += _tree(0x00089945be758887f5d832e184c2cba8008008e23a30f755277852374caf16dc, x);
+        score += _tree(0x00058878bc4789879378008009d56568008005e35d2800ce7c18ee7f7595b881, x);
+        score += _tree(0x00088717a8249c79f97800950a217aaa54abc40cd5ebcc76629af29acefbd850, x);
+        score += _tree(0x000f8885a9c48875ac880080032c6f1800800558e0e88eb24800b229f2f75fa2, x);
+        score += _tree(0x0007ba6f7487fe6987529a39acc0b38b57b91800a5183291b523b58bd87736dc, x);
+        score += _tree(0x000d45b85692a6ac539324b80cc0acc61b4984983b78207b2aff7259a6763a18, x);
+        score += _tree(0x0009827945e8b5b937e8003779a38e3773ddbd39b79eb9edab09c389e96f3b92, x);
+        score += _tree(0x0008a1b6d7ef8b2a983459836452b3706bbfa7f2fa2c007d9edebc0b79b790e3, x);
+        score += _tree(0x0005d8381b6afb6d573c5a11bac5b02cb93f89f2559b92926ede5d9658b79470, x);
+        score += _tree(0x000b39784378fb83bc6b155d6cf98a151bc786330619fb805d793609f8aff59b, x);
+        score += _tree(0x000788de89468987488ace71aa81761a95800d568000a365670575c995ea78c1, x);
+        score += _tree(0x000b5f7377a3a7e9d49b114e3d40dc070cfbad5ac7a7e3affa95cfab95ef979b, x);
+        score += _tree(0x0003688b8489888a8aca01800d9e9db8008008002b7e188668007e2f1b92209b, x);
+    }
+
+    function _extraFeatures(int256[(C4 * C4 * C4)] memory x, bool direction, int24 tick, uint256 impact) private view {
+        int256 sign = direction ? -int256(C1) : int256(C1);
+        int256 launchSign = launchDirection ? -int256(C1) : int256(C1);
+        int256 mom = (int256(tick) * SCALE - averageTick) * sign;
+        int256 fast = (int256(tick) * SCALE - fastTick) * sign;
+        int256 micro = (int256(tick) * SCALE - microTick) * sign;
+        int256 v = int256(volatility) + int256(C20) * SCALE;
+        _traderFeatures(x, direction, tick);
+        _liquidityFeatures(x);
+        x[uint256(Feature.Micro)] = (_clamp(micro / (int256(C10) * SCALE))) / int256(C2);
+        x[uint256(Feature.NormalMicro)] = (_clamp(micro * int256(C10) / v)) / int256(C2);
+        x[uint256(Feature.LaunchMicro)] = (_clamp(micro * sign * launchSign / (int256(C10) * SCALE))) / int256(C2);
+        x[uint256(Feature.Acceleration)] = (_clamp((int256(fastTick) - averageTick) * sign / (int256(C20) * SCALE))) / int256(C2);
+        x[uint256(Feature.LaunchNormalMom)] = (_clamp(mom * sign * launchSign * int256(C10) / v)) / int256(C2);
+        x[uint256(Feature.LaunchNormalFast)] = (_clamp(fast * sign * launchSign * int256(C10) / v)) / int256(C2);
+        if (slowTotal > int256(C0)) x[uint256(Feature.SlowFlow)] = (sign * slowNet * int256(C50) / slowTotal) / int256(C2);
+        x[uint256(Feature.SlowTotal)] = (_log(uint256(slowTotal / SCALE))) / int256(C2);
+        x[uint256(Feature.NormalGap)] = (_clamp((int256(tick) - lastPost) * sign * int256(C10) * SCALE / v)) / int256(C2);
+        x[uint256(Feature.ImpactVol)] = (_clamp(int256(impact) * int256(C20) * SCALE / v)) / int256(C2);
+        uint256 dt = block.timestamp - observedAt;
+        x[uint256(Feature.DecayMom)] = (_clamp(mom * int256(C20 + C10) / int256(C20 + C10 + dt) / (int256(C40) * SCALE))) / int256(C2);
+        x[uint256(Feature.DecayFast)] = (_clamp(fast * int256(C20 + C10) / int256(C20 + C10 + dt) / (int256(C10) * SCALE))) / int256(C2);
+        if (countTotal > int256(C0)) x[uint256(Feature.CountFlow)] = (sign * countNet * int256(C50) / countTotal) / int256(C2);
+        if (slowCountTotal > int256(C0)) x[uint256(Feature.SlowCountFlow)] = (sign * slowCountNet * int256(C50) / slowCountTotal) / int256(C2);
+        x[uint256(Feature.LaunchLast)] = (_clamp(int256(lastMove) * launchSign / int256(C20))) / int256(C2);
+        x[uint256(Feature.ImpactDifference)] = (_clamp((int256(impact) * SCALE - averageImpact) / (int256(C20) * SCALE))) / int256(C2);
+        x[uint256(Feature.ImpactMom)] = (_clamp((mom - int256(impact) * SCALE / int256(C2)) / (int256(C40) * SCALE))) / int256(C2);
+        x[uint256(Feature.ImpactFast)] = (_clamp((fast - int256(impact) * SCALE / int256(C2)) / (int256(C10) * SCALE))) / int256(C2);
+        x[uint256(Feature.RangePosition)] = (_clamp((int256(tick) - troughTick) * int256(C100) / (int256(peakTick) - troughTick + int256(C1)) - int256(C50))) / int256(C2);
+        x[uint256(Feature.PeakAge)] = (_log(block.timestamp - peakAt)) / int256(C2);
+        x[uint256(Feature.TroughAge)] = (_log(block.timestamp - troughAt)) / int256(C2);
+        x[uint256(Feature.NormalSlow)] = (_clamp((int256(tick) * SCALE - slowerTick) * sign * int256(C10) / v)) / int256(C2);
+        x[uint256(Feature.CountTotal)] = (_log(uint256(countTotal / SCALE))) / int256(C2);
+    }
+
+    function _traderFeatures(int256[(C4 * C4 * C4)] memory x, bool direction, int24 tick) private view {
+        Trader memory tr = traders[tx.origin];
+        int256 sign = direction ? -int256(C1) : int256(C1);
+        int256 v = int256(volatility) + int256(C20) * SCALE;
+        if (tr.seen) {
+            int256 move = int256(tick) - tr.entry;
+            x[uint256(Feature.TraderMove)] = (_clamp(move * sign / int256(C40))) / int256(C2);
+            x[uint256(Feature.TraderProfit)] = (_clamp(move * (tr.direction ? -int256(C1) : int256(C1)) / int256(C40))) / int256(C2);
+            x[uint256(Feature.NormalTraderMove)] = (_clamp(move * sign * int256(C10) * SCALE / v)) / int256(C2);
+            if (tr.direction != direction) x[uint256(Feature.ReversalMove)] = (_clamp(move * sign / int256(C20))) / int256(C2);
+        }
+        x[uint256(Feature.Repeats)] = (_log(tr.repeats)) / int256(C2);
+        x[uint256(Feature.TraderImpact)] = (_log(tr.impact)) / int256(C2);
+    }
+    function _liquidityFeatures(int256[(C4 * C4 * C4)] memory x) private view {
+        int256 liq;
+        assembly ("memory-safe") { liq := tload(add(C2, C2)) }
+        if (initialLiquidity > C0) x[uint256(Feature.LiquidityLaunch)] = (_clamp((liq - int256(uint256(initialLiquidity))) * int256(C20) / int256(uint256(initialLiquidity)))) / int256(C2);
+        if (averageLiquidity > C0) x[uint256(Feature.LiquidityMean)] = (_clamp((liq - int256(uint256(averageLiquidity))) * int256(C20) / int256(uint256(averageLiquidity)))) / int256(C2);
+    }
+
+
+    // Each word holds a depth-four classifier and its signed leaf values.
+    function _tree(uint256 packed, int256[(C4 * C4 * C4)] memory x) private pure returns (int256) {
+        unchecked {
+            uint256 node;
+            node = node * C2 + C1 + (_branch(packed, node, x) ? C1 : C0);
+            node = node * C2 + C1 + (_branch(packed, node, x) ? C1 : C0);
+            node = node * C2 + C1 + (_branch(packed, node, x) ? C1 : C0);
+            node = node * C2 + C1 + (_branch(packed, node, x) ? C1 : C0);
+            return (int256((packed >> (C180 + (node - C15) * C4)) & C15) - int256(C4 * C2)) * int256(C100 * C5);
+        }
+    }
+    function _branch(uint256 packed, uint256 node, int256[(C4 * C4 * C4)] memory x) private pure returns (bool) {
+        unchecked {
+            uint256 v = (packed >> (node * (C10 + C2))) & ((C1 << (C10 + C2)) - C1);
+            return x[v & C63] > int256(v >> (C5 + C1)) - int256(C1 << C5);
+        }
+    }
+    function _clamp(int256 x) private pure returns (int256) {
+        int256 limit = int256(C63);
+        if (x > limit) return limit;
+        if (x < -limit) return -limit;
+        return x;
+    }
+    function _abs(int256 x) private pure returns (int256) { return x < int256(C0) ? -x : x; }
+    function _log(uint256 x) private pure returns (int256) {
+        if (x >= (C1 << (C4 * C4)) - C1) return int256(C63);
+        ++x;
+        uint256 y = x;
+        uint256 m;
+        while (y > C1) { y >>= C1; ++m; }
+        uint256 q = C1 << C96;
+        y = x * q >> m;
+        uint256 result = m * C4;
+        for (uint256 j; j < C2; ++j) {
+            y = y * y / q;
+            if (y >= q * C2) { y /= C2; result += C2 >> j; }
+        }
+        return int256(result);
+    }
+}
+
+exec
+/bin/zsh -lc 'cat SCORING.md && cat target/result.md && ls -lh practice && cat ref/ReplayManager.sol' in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+# How hookpit scores a hook
+
+This is the scoring rule from the hookpit spec (§5), in English. It is the same text the contestants receive.
+
+## Inputs per recorded swap
+
+| Field | Meaning |
+|---|---|
+| `N` | Swap size on the currency side (ETH or USDC units) |
+| `pre` | The LP's 5-minute markout before fees, in currency units. It is the recorded markout minus the fees the trader actually paid. |
+| `edge` | `−pre`, the trader's 5-minute edge before fees |
+| `E`, `Nn` | `edge` and `N` scaled by 1e18 to integers. The scorer decides with these. |
+
+## Rule (model "M2")
+
+Your hook returns a fee `f` in pips for each swap.
+
+- **Toxic** trade (`edge > 0`):
+  - If `E × 1e6 ≤ f × Nn`, the trade does not happen. It contributes 0, and your hook does not see it: any state you wrote while deciding its fee is rolled back.
+  - Otherwise it happens and contributes `pre + f × N`.
+- **Non-toxic** trade (`edge ≤ 0`): it always happens and contributes `pre + min(f, 0.3%) × N`.
+
+**Protection score** of a pool = `Σ contributions ÷ Σ N`, in bp. Your score is the average over the pools.
+
+## Burden cap
+
+In every pool, the fee paid by non-toxic trades must average at most **1.00%**:
+- (a) volume-weighted: `Σ f × N ÷ Σ N` over non-toxic trades
+- (b) count-weighted: the mean of `f` over non-toxic trades
+
+If either is broken in any pool, the hook is not ranked.
+
+## What the hook sees
+
+The hook runs on anvil against a replay contract that plays the PoolManager. Each original transaction becomes one replay transaction, sent from the original trader (`tx.origin`), with swaps in log order.
+- Before `beforeSwap`, the pool's price and liquidity are set to the state before that swap (the state after the previous swap).
+- Before `afterSwap`, they are set to the state after it.
+- Time is the recorded time, relative to the first swap.
+- Block numbers advance by one per recorded block.
+
+## Limits of the model
+
+- Prices and order flow are replayed as recorded. In reality, different fees would change both.
+- Trades that the original pool fee already deterred are missing from the record.
+- The results compare hooks under these assumptions. They are not a forecast of real LP profit.
+# Score: 69.26 bp average (within the burden cap)
+
+| Pool | Protection (bp) | Burden, volume-weighted | Burden, count-weighted | Within cap | Toxic trades stopped |
+|---|---|---|---|---|---|
+| Aztec | -34.75 | 0.548% | 0.390% | yes | 2914 |
+| UMIA | -27.52 | 0.939% | 0.422% | yes | 1971 |
+| wOCT | 146.61 | 0.968% | 0.606% | yes | 475 |
+| FOLD | 180.89 | 0.981% | 0.611% | yes | 942 |
+| BALANCE | 81.05 | 0.843% | 0.455% | yes | 3772 |
+
+Reference: flat 1% = −156.6 bp, flat 0.3% = −193.3 bp, oracle = +112.5 bp.
+
+## The 30 swaps per pool where you lost the most points versus the oracle
+
+### Aztec
+| swap index | lost (bp of pool volume) | your fee (pips) | happened | toxic | seconds since launch | size | trader |
+|---|---|---|---|---|---|---|---|
+| 4616 | 0.401 | 10000 | True | True | 41569 | 5.160362 | 0x571b01c14d4b5ebb9cef01c9d41b6a2fc930c0f8 |
+| 61 | 0.179 | 3000 | True | True | 445 | 2.277901 | 0x0124d0fa0dfb1430dfcff16ec6a96945e7a0bc10 |
+| 2542 | 0.131 | 3000 | True | True | 10609 | 10.894862 | 0x0124d0fa0dfb1430dfcff16ec6a96945e7a0bc10 |
+| 2297 | 0.119 | 3000 | True | True | 8881 | 10.940162 | 0x0037825fd75af7eeace28889665e3fac8fdb6300 |
+| 5246 | 0.106 | 10000 | True | True | 55777 | 3.001653 | 0x43ca2ec8bbc84debe2623916a1339255bd10dfd8 |
+| 62 | 0.106 | 3000 | True | True | 457 | 1.406352 | 0x0124d0fa0dfb1430dfcff16ec6a96945e7a0bc10 |
+| 4695 | 0.09 | 10000 | True | True | 42373 | 11.998012 | 0xae2fc483527b8ef99eb5d9b44875f005ba1fae13 |
+| 4639 | 0.079 | 35000 | True | True | 41641 | 1.300214 | 0xba87b8604c761d9853a7daa4f2acedc35cd60966 |
+| 63 | 0.074 | 3000 | True | True | 457 | 0.995856 | 0x0124d0fa0dfb1430dfcff16ec6a96945e7a0bc10 |
+| 2862 | 0.072 | 3000 | True | True | 11473 | 2.522319 | 0x3980daa7eaad0b7e0c53cfc5c2760037270da54d |
+| 4576 | 0.065 | 3000 | True | True | 41341 | 0.574665 | 0x00000027f490acee7f11ab5fdd47209d6422c5a7 |
+| 23 | 0.063 | 3000 | True | True | 289 | 0.308233 | 0x03c558aee40a9fced1cabe9b465bae8096e05230 |
+| 52 | 0.061 | 3000 | True | True | 409 | 0.716244 | 0xdf8adfe10d4a4d9f0fc4d3e377a6e8d5730eb40c |
+| 4185 | 0.053 | 10000 | True | True | 31633 | 12.312429 | 0xae2fc483527b8ef99eb5d9b44875f005ba1fae13 |
+| 5239 | 0.052 | 3000 | True | True | 55645 | 1.159093 | 0x0fe6d6443e7136fcab5d8be304fa80c45ee9f2eb |
+| 4619 | 0.052 | 10000 | True | True | 41569 | 0.709311 | 0xaa1862ac65d2941b1254508eee8f1765dbb58b50 |
+| 5663 | 0.05 | 10000 | True | True | 76417 | 9.037609 | 0xae2fc483527b8ef99eb5d9b44875f005ba1fae13 |
+| 841 | 0.048 | 3000 | True | True | 1681 | 1.015983 | 0x0037825fd75af7eeace28889665e3fac8fdb6300 |
+| 5851 | 0.047 | 3000 | True | True | 83917 | 6.276731 | 0xae2fc483527b8ef99eb5d9b44875f005ba1fae13 |
+| 60 | 0.046 | 3000 | True | True | 421 | 0.53908 | 0xf07b4d27cae6571857e51ab3fb209f5226de2d88 |
+| 776 | 0.046 | 3000 | True | True | 1621 | 1.229403 | 0x0124d0fa0dfb1430dfcff16ec6a96945e7a0bc10 |
+| 22 | 0.045 | 3000 | True | True | 277 | 0.221536 | 0x0037825fd75af7eeace28889665e3fac8fdb6300 |
+| 4620 | 0.044 | 10000 | True | True | 41569 | 0.61028 | 0xd7e1236c08731c3632519dcd1a581bfe6876a3b2 |
+| 2005 | 0.043 | 3000 | True | True | 4813 | 4.36059 | 0x0124d0fa0dfb1430dfcff16ec6a96945e7a0bc10 |
+| 4570 | 0.041 | 3000 | True | True | 41233 | 0.751682 | 0xba87b8604c761d9853a7daa4f2acedc35cd60966 |
+| 653 | 0.041 | 3000 | True | True | 1549 | 1.028225 | 0x0124d0fa0dfb1430dfcff16ec6a96945e7a0bc10 |
+| 639 | 0.04 | 3000 | True | True | 1537 | 0.962608 | 0x9307514e06a07b149471ccfd690d0e3e6ace8df2 |
+| 5249 | 0.04 | 10000 | True | True | 55801 | 1.153766 | 0xa4f2bb39f9cb852a75a03c6523a7af7df08d613b |
+| 667 | 0.039 | 3000 | True | True | 1585 | 1.044012 | 0xb83e9c4f75b1dbce00fc3fdd00dc4b96fb5a6604 |
+| 4829 | 0.037 | 3000 | True | True | 45493 | 0.883318 | 0x11445b5d1178de4e84e7ca0381b86b0699ab1360 |
+
+### UMIA
+| swap index | lost (bp of pool volume) | your fee (pips) | happened | toxic | seconds since launch | size | trader |
+|---|---|---|---|---|---|---|---|
+| 2660 | 0.713 | 35000 | True | True | 3045 | 9770.255419 | 0xf45c052d807ccd88f6957b1b28bb7fb14f9ec259 |
+| 664 | 0.548 | 3000 | True | True | 235 | 9081.695926 | 0x10c921d0d3c0cfb2c8d6631005fc3846126cff04 |
+| 1759 | 0.448 | 10000 | True | True | 977 | 21152.329122 | 0xdf69482b91bd9d50211d5155e097cc1aebf2021a |
+| 2997 | 0.406 | 35000 | True | True | 5059 | 5396.86476 | 0x6aea17b3257ac7758bb51d9feba51722a28ca818 |
+| 1557 | 0.362 | 3000 | True | True | 731 | 7974.413452 | 0x4381045063b19a615a272733fa6b5f169b622646 |
+| 7009 | 0.337 | 35000 | True | True | 64251 | 8523.157722 | 0xc2a78a603eae5778cecbffeddaa96daaf3e0dca5 |
+| 721 | 0.331 | 35000 | True | True | 253 | 4263.544301 | 0x85eb39c6fbf1a3f73d46e523fc5e6fb987f93d79 |
+| 674 | 0.33 | 35000 | True | True | 237 | 9228.130547 | 0xf76b17ce8ff08f96ad7bb785d4ed898d5d5014ef |
+| 2655 | 0.325 | 35000 | True | True | 3029 | 4044.225521 | 0xaf5a8ac0cf188de4801d1578a1c8b1e74fb8c48f |
+| 1239 | 0.319 | 3000 | True | True | 481 | 6993.903927 | 0x6085932878d587332419ac976fc13d98eba6fdab |
+| 2664 | 0.312 | 35000 | True | True | 3053 | 4828.221732 | 0x4337013ef5cd421cef649fc58c1b0defd37bbeb1 |
+| 4052 | 0.307 | 3000 | True | True | 22683 | 11934.648183 | 0xff0d50aa955729909463c8a321fe8b88739a7610 |
+| 2998 | 0.295 | 35000 | True | True | 5067 | 4297.002887 | 0x4337009be43c7ecc9bfbde0f1780553aa065187e |
+| 1246 | 0.292 | 3000 | True | True | 485 | 6244.449724 | 0x56c262027e0de4aea31d2489529cb25d23e58a8b |
+| 2181 | 0.266 | 35000 | True | True | 1695 | 7480.132914 | 0x6b12d1647c7f42be0217bcd52fb214615a8dd5b9 |
+| 3815 | 0.264 | 3000 | True | True | 16301 | 6170.510709 | 0xf664d7b5f23755c74606d4b4ecfc2dd8aa2926a4 |
+| 1683 | 0.263 | 35000 | True | True | 861 | 4727.665214 | 0xd5afbbb5cd64865a22da2c6c308e8ea4de09d6ab |
+| 2768 | 0.259 | 35000 | True | True | 3491 | 8309.368627 | 0x21412bb5fe7d2bd77df39820cf80f752eab0eb88 |
+| 2979 | 0.256 | 35000 | True | True | 4915 | 4867.438478 | 0x43370146366cfea21302962ae3a558d72bbcc487 |
+| 3349 | 0.254 | 3000 | True | True | 9987 | 3555.692709 | 0x4337003fcd2f56de3977ccb806383e9161628d0e |
+| 2775 | 0.244 | 35000 | True | True | 3603 | 4028.216024 | 0xb01caea8c6c47bbf4f4b4c5080ca642043359c2e |
+| 1684 | 0.241 | 35000 | True | True | 861 | 4914.552269 | 0x8b8189e29b2614c8985758171ee0e9fad69a5d5b |
+| 7011 | 0.235 | 35000 | True | True | 64255 | 8438.436699 | 0xc2a78a603eae5778cecbffeddaa96daaf3e0dca5 |
+| 3347 | 0.228 | 3000 | True | True | 9897 | 6619.964289 | 0x11dd408954faf2b78611de3e2b5f1d19901d54f0 |
+| 678 | 0.221 | 3000 | True | True | 237 | 3299.109049 | 0x3547325936551a0870b1895c44a1129c937dba29 |
+| 2719 | 0.207 | 3000 | True | True | 3257 | 5435.986005 | 0x65ad1a42d698eed07855a1f2e5505f10a0e0d83c |
+| 2670 | 0.207 | 35000 | True | True | 3091 | 3974.10619 | 0x4337005db25dbad41da5692ba1188751ee5d98b6 |
+| 1685 | 0.201 | 35000 | True | True | 861 | 4704.734701 | 0x43370240c309f6cc0815929a176609267971224f |
+| 7013 | 0.199 | 35000 | True | True | 64297 | 9208.74067 | 0xe090229823dea7e606791d46ff0dd46718a16b2a |
+| 1578 | 0.193 | 3000 | True | True | 749 | 6497.72201 | 0x919968a4238a54b381f022a360260ef5d7e015ac |
+
+### wOCT
+| swap index | lost (bp of pool volume) | your fee (pips) | happened | toxic | seconds since launch | size | trader |
+|---|---|---|---|---|---|---|---|
+| 782 | 1.413 | 3000 | True | True | 3385 | 7.010062 | 0x606eed5a3e247fd641711e8c8e9094925ff7c090 |
+| 1828 | 1.171 | 35000 | True | True | 9649 | 3.789553 | 0xcb801f51d908dc4e4619b7041cea75b8fb507c2a |
+| 442 | 0.913 | 3000 | True | True | 2917 | 1.98 | 0x02a3ac79f64217e4e466eb19217fefb1ded59dd8 |
+| 399 | 0.889 | 3000 | True | True | 2833 | 2.475 | 0xfe991d7563e917acc85b8d363e38193bd43c3a2f |
+| 1232 | 0.777 | 3000 | True | True | 4321 | 1.829329 | 0x30a6e2e37453903c76dfaef6ebfc704176242471 |
+| 2309 | 0.758 | 35000 | True | True | 24205 | 2.45467 | 0x625778e399125ceb8687343dc65a33afc23bbbbb |
+| 385 | 0.755 | 3000 | True | True | 2809 | 2.764544 | 0x0d0f340682fe8ae41e231c4e6f2a1c49343e8cc1 |
+| 2131 | 0.616 | 35000 | True | True | 15229 | 1.995 | 0x625778e399125ceb8687343dc65a33afc23bbbbb |
+| 1026 | 0.613 | 35000 | True | True | 3841 | 1.983 | 0x4c69791cbd16204925b13ccdd6514f82cc1af509 |
+| 2133 | 0.613 | 35000 | True | True | 15265 | 4.95 | 0x6801bda730124fa7661a960b9261e9bb01ef99af |
+| 1822 | 0.612 | 35000 | True | True | 9445 | 1.98 | 0x3c3720f397270226f6b12aca1103913665f03e13 |
+| 1280 | 0.603 | 3000 | True | True | 4489 | 2.081479 | 0xe277c5d08c712708c28c3266b7278027acb6634c |
+| 444 | 0.52 | 35000 | True | True | 2917 | 4.95 | 0x6801bda730124fa7661a960b9261e9bb01ef99af |
+| 790 | 0.488 | 3000 | True | True | 3397 | 5.212236 | 0x0b125837a6987556aa01a8ea7d8b200cf67b0a9f |
+| 2705 | 0.478 | 35000 | True | True | 59125 | 2.0 | 0xbbdfa1394dbb373c60ee2cee23c894a0574b3e36 |
+| 779 | 0.432 | 3000 | True | True | 3385 | 1.075901 | 0x3aff89488542a1b3301a88017f8b6d1a472abd2e |
+| 1777 | 0.425 | 35000 | True | True | 8521 | 1.586 | 0x829f1d8c6ed6959aca4b1f393737bbeee723025c |
+| 1074 | 0.422 | 3000 | True | True | 3925 | 2.475 | 0x0a658b6e06601cfe543686b9dd3e50cc9b18d69b |
+| 157 | 0.416 | 3000 | True | True | 2089 | 2.336543 | 0x31a2e5cf07857a233492385acfd7b9863182f395 |
+| 767 | 0.404 | 3000 | True | True | 3373 | 0.993395 | 0x1a62abad3d03c8f7e986062844f78ad61377731d |
+| 1834 | 0.361 | 3000 | True | True | 9817 | 2.97 | 0x2fe4093c894749e596f458764c377bf4f1337b58 |
+| 1179 | 0.361 | 35000 | True | True | 4201 | 1.168555 | 0xe4f3c2e834de80ecf959a5ed19685c381c47b89f |
+| 2005 | 0.36 | 3000 | True | True | 12109 | 0.781131 | 0x11e8c97b1cfaa0b633803a503cdd034a6a970693 |
+| 1643 | 0.33 | 3000 | True | True | 7285 | 0.716686 | 0xd5b7c7969eabaf5f10ebe440b7e89dd16fa51ea8 |
+| 1572 | 0.315 | 35000 | True | True | 6601 | 2.768474 | 0x3aaed9a23613eefc57d9d7a88b7ce9a19cfd6b15 |
+| 2314 | 0.314 | 35000 | True | True | 24337 | 2.194216 | 0x20e9e05130f258663982d086e7825ec926db36ed |
+| 2255 | 0.307 | 3000 | True | True | 18829 | 5.0 | 0x7f9d01fde77f0775244402587bdfa3ef2b550da8 |
+| 1029 | 0.306 | 35000 | True | True | 3841 | 0.99 | 0x6801bda730124fa7661a960b9261e9bb01ef99af |
+| 405 | 0.296 | 35000 | True | True | 2833 | 0.99 | 0xd813771d3938e7acd0175bcf938cd6bb071d72ff |
+| 1833 | 0.287 | 3000 | True | True | 9805 | 1.07976 | 0xe56c99cb1c72f3605ea65ca3a1fbc093d6bd7f96 |
+
+### FOLD
+| swap index | lost (bp of pool volume) | your fee (pips) | happened | toxic | seconds since launch | size | trader |
+|---|---|---|---|---|---|---|---|
+| 6998 | 0.699 | 35000 | True | True | 7993 | 10.532808 | 0xe0571cc4490ee717034cc96811dd54d98cfc4ca2 |
+| 6967 | 0.693 | 35000 | True | True | 7885 | 10.451049 | 0xae2fc483527b8ef99eb5d9b44875f005ba1fae13 |
+| 8927 | 0.663 | 35000 | True | True | 25417 | 10.0 | 0xb336fbe46e7ba2aca408057084f0159a1e4edf16 |
+| 7017 | 0.635 | 3000 | True | True | 8077 | 6.738188 | 0x43370351c9a297bf8377ca1e46576401a9ac4bba |
+| 11967 | 0.598 | 3000 | True | True | 66829 | 8.80181 | 0x8100508c89583d8b25dc18fed7c35faed28bc954 |
+| 11973 | 0.584 | 3000 | True | True | 66889 | 6.593882 | 0x8100508c89583d8b25dc18fed7c35faed28bc954 |
+| 3719 | 0.567 | 3000 | True | True | 1981 | 7.229903 | 0xeb2b89f1dea00d1120b39189f2a1e3744b647bb4 |
+| 3607 | 0.518 | 3000 | True | True | 1945 | 5.236521 | 0xd60d9a56f827e62d2278c45d5387dce60b8c5464 |
+| 4917 | 0.514 | 3000 | True | True | 2545 | 5.188288 | 0x5c096ef846447cb935c5d247e4ab2a867ecc33a9 |
+| 6903 | 0.5 | 3000 | True | True | 7513 | 5.05278 | 0xf47a4719986c175be9b0671385c728d26e7cf67e |
+| 8860 | 0.494 | 3000 | True | True | 25189 | 4.994526 | 0x370a7e2d300c14d79d4a7ee07aaca46c4b3012cf |
+| 3013 | 0.463 | 3000 | True | True | 1825 | 5.140927 | 0xca7ded7e4f4ba8ab3b10009236ae6d1b95094589 |
+| 7070 | 0.461 | 3000 | True | True | 8341 | 5.188587 | 0x7623ffbce77efd9d66ca13835dbeefea2379b195 |
+| 9897 | 0.446 | 3000 | True | True | 29305 | 7.055935 | 0x43370250bfc02c7f085cb105558da41e9cdb2d79 |
+| 11979 | 0.446 | 3000 | True | True | 66937 | 6.612041 | 0x8100508c89583d8b25dc18fed7c35faed28bc954 |
+| 6102 | 0.419 | 35000 | True | True | 4525 | 6.313299 | 0x9cd7bf58b036d7bc4be6e8b06ab1ed5e399db1f0 |
+| 5083 | 0.362 | 35000 | True | True | 2665 | 6.954526 | 0xae2fc483527b8ef99eb5d9b44875f005ba1fae13 |
+| 13041 | 0.359 | 3000 | True | True | 81685 | 7.03 | 0x84e5903bc51928de36397d73d36141e6e6ede1a8 |
+| 11536 | 0.352 | 35000 | True | True | 61597 | 7.739517 | 0xe79502e6a2c36b3e907a088a0f3d50c4279c1d66 |
+| 1433 | 0.349 | 3000 | True | True | 829 | 4.348575 | 0xd057527ef20a2a4dc5c9618287ef875d7672be8f |
+| 7029 | 0.34 | 3000 | True | True | 8137 | 4.488417 | 0xffa3f4daf2f4699653f086553df9052689bbe480 |
+| 12238 | 0.338 | 3000 | True | True | 68761 | 9.356367 | 0x4337026d731283f9917fa3c9194d74809bfbec26 |
+| 4575 | 0.336 | 35000 | True | True | 2329 | 5.071974 | 0x433702948d7be4201a2bcee6c349ad807c547a5d |
+| 7249 | 0.33 | 35000 | True | True | 9589 | 6.507612 | 0x783bab630aa288b706b5b9805e1fba2b1d700137 |
+| 6242 | 0.328 | 35000 | True | True | 4909 | 4.95 | 0x4e0e372160ad718658ddeceda18fa5a26ecbce70 |
+| 6556 | 0.326 | 35000 | True | True | 6625 | 4.914844 | 0x43370146366cfea21302962ae3a558d72bbcc487 |
+| 854 | 0.317 | 3000 | True | True | 457 | 3.205883 | 0x4337020f43d3d7d2f5e4160397efea49aefa5e7d |
+| 6255 | 0.31 | 35000 | True | True | 4981 | 7.149243 | 0x370a7e2d300c14d79d4a7ee07aaca46c4b3012cf |
+| 9003 | 0.309 | 3000 | True | True | 25741 | 3.546246 | 0xada5bb90d0de0bd1b6f3938708f49295a8d1f7cb |
+| 6968 | 0.299 | 35000 | True | True | 7885 | 4.513848 | 0x4e4bd74115cb7151cd198e9d6f8e7daf75e6f85b |
+
+### BALANCE
+| swap index | lost (bp of pool volume) | your fee (pips) | happened | toxic | seconds since launch | size | trader |
+|---|---|---|---|---|---|---|---|
+| 1862 | 1.098 | 3000 | True | True | 13609 | 2.0335 | 0x55e1d60c15174e9e06d7e125169933feace1de46 |
+| 33 | 0.895 | 35000 | True | True | 37 | 0.943202 | 0x9ed82bd42e7f0a2b5b0899e4cfdf34fa0f834592 |
+| 2485 | 0.805 | 3000 | True | True | 41989 | 1.334346 | 0x4337007ab182ebe9cdb0bc4b96734c32176d44cc |
+| 691 | 0.795 | 3000 | True | True | 877 | 1.371491 | 0x2bcecf4afa17b4dfbd33c88212b2be6fe9a3c994 |
+| 1320 | 0.708 | 35000 | True | True | 3205 | 1.387806 | 0x811b717f8a76df8a6ef81b964cdad915278b503b |
+| 1160 | 0.67 | 10000 | True | True | 2173 | 2.46051 | 0xf12999535c322dff2e4f2e062c0d737dae7c1bc5 |
+| 1304 | 0.643 | 35000 | True | True | 3049 | 1.163127 | 0x979eb11ede1d538f7973415908fb8bab91c3ec98 |
+| 847 | 0.631 | 35000 | True | True | 1141 | 0.664654 | 0xa67d7eb4dc68fa6ce8e34ef8cadaf075b9893fbb |
+| 2409 | 0.592 | 3000 | True | True | 37765 | 0.567376 | 0x4fb79d3c8f6f3a383e35462714408144fad57f89 |
+| 1734 | 0.563 | 35000 | True | True | 8521 | 0.950117 | 0x5320bedc1980f5b56d6bdea71a450a287493142f |
+| 2664 | 0.558 | 3000 | True | True | 54829 | 0.884 | 0xc2978441f46a76c60e0cd59e986498b75a40572d |
+| 1605 | 0.54 | 35000 | True | True | 6025 | 1.380968 | 0x82dcba7a8bf3aa462040038ecb3d5d90901676e8 |
+| 2359 | 0.496 | 3000 | True | True | 33397 | 0.35045 | 0xace000003c87f110c071353da69c7a7a8646d54c |
+| 1827 | 0.495 | 3000 | True | True | 12949 | 2.497647 | 0xf12999535c322dff2e4f2e062c0d737dae7c1bc5 |
+| 1148 | 0.457 | 10000 | True | True | 2125 | 0.792903 | 0xaa474c639cfcc22baf602f31c3ce1f13702a87b4 |
+| 1146 | 0.455 | 10000 | True | True | 2125 | 0.473198 | 0x0f053e31010fd346f3f7c59d71a19566b41cabd4 |
+| 32 | 0.443 | 35000 | True | True | 37 | 0.466615 | 0x595caa1ce7d8cb5df54c017d07d86ed0e24a3b2c |
+| 1387 | 0.422 | 35000 | True | True | 3457 | 0.567477 | 0x5d48658222669034a6ae68ea249e983171e9afeb |
+| 2249 | 0.42 | 35000 | True | True | 28117 | 0.627064 | 0x731471a0cbdd906bff9bf7432ec1485ac69d112a |
+| 2250 | 0.41 | 3000 | True | True | 28189 | 1.243729 | 0x4337019d937ebcbd73dd750072d86c1ce664b350 |
+| 2146 | 0.407 | 3000 | True | True | 22333 | 0.287547 | 0xae2fc483527b8ef99eb5d9b44875f005ba1fae13 |
+| 1732 | 0.376 | 35000 | True | True | 8485 | 0.396004 | 0xabb2acd3be814a80e502575d6c1dc5f789e9cd10 |
+| 335 | 0.367 | 3000 | True | True | 433 | 0.565663 | 0x7202932b3be70edf0657d5bada261d610e0d7db9 |
+| 1969 | 0.361 | 3000 | True | True | 17785 | 4.224773 | 0xefc55e6b1352583e4bc07fc692a9898a557ab8ba |
+| 2446 | 0.338 | 35000 | True | True | 38341 | 0.495 | 0x29db5a11f9e18f5543ce0b04181e6b96be192478 |
+| 22 | 0.338 | 3000 | True | True | 25 | 0.843429 | 0x8369491cf9c5050418f931d5d0eb9c1ed8864edc |
+| 565 | 0.307 | 3000 | True | True | 709 | 0.642849 | 0x0fe4429b79d26035b1029a9befda769ceaa07359 |
+| 1312 | 0.306 | 35000 | True | True | 3097 | 0.322794 | 0xb5b87fc92e35d8bd32541363ad0f0e1f829fa89c |
+| 2687 | 0.299 | 3000 | True | True | 55297 | 0.465471 | 0xb00b06073d459a5c0c9d6040b2a0e665642faced |
+| 1705 | 0.295 | 3000 | True | True | 7801 | 0.486782 | 0xe469ee44d92bb173b7edc576ebb09da55dbfe32e |
+
+
+(source sha256 a9faabe37e75d42800c13305468147e451c2e1cd6ddda6d287140f34c8ee0f1c)
+total 56440
+-rw-r--r--@ 1 user  staff   4.0M Dec  5 07:43 Aztec.json
+-rw-r--r--@ 1 user  staff   8.1M Dec  5 07:43 BALANCE.json
+-rw-r--r--@ 1 user  staff   9.0M Dec  5 07:43 FOLD.json
+-rw-r--r--@ 1 user  staff   4.6M Dec  5 07:43 UMIA.json
+-rw-r--r--@ 1 user  staff   1.8M Dec  5 07:43 wOCT.json
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.26;
+
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {BeforeSwapDelta} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
+import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+
+/// @title ReplayManager
+/// @notice Plays the PoolManager for one hook during scoring (spec §6). It never moves tokens.
+///         One call to `replayTx` replays every swap of one original transaction, in log order.
+///         For each swap: set the pre-swap state, call beforeSwap with exactly HOOK_GAS, decide
+///         whether the trade happens (M2), and if it does, set the post-swap state and call
+///         afterSwap with exactly HOOK_GAS. A trade that does not happen is reverted inside a
+///         child call, so it leaves no trace in the hook (storage or transient storage).
+///         Labels (edge, size) are only in this contract's calldata; the hook can read nothing
+///         but the pool's slot0 and liquidity through `extsload`.
+contract ReplayManager {
+    using PoolIdLibrary for PoolKey;
+
+    uint256 public constant HOOK_GAS = 300_000;
+    uint256 internal constant PIPS = 1_000_000;
+    uint24 internal constant MAX_FEE = 100_000;
+
+    struct Rec {
+        address router; // `sender` as the hook sees it
+        bool zeroForOne;
+        int256 amountSpecified;
+        int256 amount0; // swapper's deltas (BalanceDelta)
+        int256 amount1;
+        uint160 preSqrt;
+        int24 preTick;
+        uint128 preLiq;
+        uint160 postSqrt;
+        int24 postTick;
+        uint128 postLiq;
+    }
+
+    struct Label {
+        int256 edge; // trader's 5-minute edge before fees, ×1e18, currency units
+        uint256 size; // currency-side size, ×1e18
+    }
+
+    error Dropped(uint24 fee);
+    error HookFailed(uint8 stage);
+    error OnlySelf();
+
+    event Swapped(uint256 indexed seq, uint24 fee, bool came);
+    event Failed(uint256 indexed seq, uint8 stage);
+
+    IHooks public hook;
+    PoolKey internal key;
+    bytes32 internal stateSlot;
+    bytes32 internal slot0Value;
+    bytes32 internal liqValue;
+    bool public failed;
+    bool public launched;
+
+    function setHook(IHooks h) external {
+        require(address(hook) == address(0), "set");
+        hook = h;
+        key = PoolKey({
+            currency0: Currency.wrap(address(0x1000)),
+            currency1: Currency.wrap(address(0x2000)),
+            fee: LPFeeLibrary.DYNAMIC_FEE_FLAG,
+            tickSpacing: 60,
+            hooks: h
+        });
+        stateSlot = keccak256(abi.encodePacked(PoolId.unwrap(key.toId()), StateLibrary.POOLS_SLOT));
+    }
+
+    /// @notice The launch: calls beforeInitialize (as the authorized initializer) and afterInitialize once.
+    function launch(uint160 sqrtPriceX96, int24 tick) external {
+        require(!launched, "launched");
+        launched = true;
+        _setState(sqrtPriceX96, tick, 0);
+        require(hook.beforeInitialize(address(this), key, sqrtPriceX96) == IHooks.beforeInitialize.selector, "before");
+        require(hook.afterInitialize(address(this), key, sqrtPriceX96, tick) == IHooks.afterInitialize.selector, "after");
+    }
+
+    function poolKey() external view returns (PoolKey memory) {
+        return key;
+    }
+
+    function replayTx(uint256 firstSeq, Rec[] calldata recs, Label[] calldata labels) external {
+        for (uint256 i = 0; i < recs.length; i++) {
+            uint256 seq = firstSeq + i;
+            try this.inner(recs[i], labels[i]) returns (uint24 f) {
+                emit Swapped(seq, f, true);
+            } catch (bytes memory err) {
+                bytes4 sel = err.length >= 4 ? bytes4(err) : bytes4(0);
+                if (sel == Dropped.selector) {
+                    uint24 f = abi.decode(_tail(err), (uint24));
+                    emit Swapped(seq, f, false);
+                } else if (sel == HookFailed.selector) {
+                    failed = true;
+                    emit Failed(seq, abi.decode(_tail(err), (uint8)));
+                } else {
+                    // anything else is a scorer fault, never the hook's
+                    assembly ("memory-safe") {
+                        revert(add(err, 32), mload(err))
+                    }
+                }
+            }
+        }
+    }
+
+    function inner(Rec calldata r, Label calldata l) external returns (uint24 f) {
+        if (msg.sender != address(this)) revert OnlySelf();
+        SwapParams memory p = SwapParams({
+            zeroForOne: r.zeroForOne,
+            amountSpecified: r.amountSpecified,
+            sqrtPriceLimitX96: r.zeroForOne ? 4295128740 : 1461446703485210103287273052203988822378723970341
+        });
+        _setState(r.preSqrt, r.preTick, r.preLiq);
+        try hook.beforeSwap{gas: HOOK_GAS}(r.router, key, p, "") returns (bytes4 sel, BeforeSwapDelta d, uint24 o) {
+            if (sel != IHooks.beforeSwap.selector || BeforeSwapDelta.unwrap(d) != 0) revert HookFailed(1);
+            if (o & LPFeeLibrary.OVERRIDE_FEE_FLAG == 0) revert HookFailed(2);
+            f = o & ~LPFeeLibrary.OVERRIDE_FEE_FLAG;
+            if (f > MAX_FEE) revert HookFailed(3);
+        } catch {
+            revert HookFailed(0);
+        }
+        // M2: a toxic trade whose edge is not above the fee does not come
+        if (l.edge > 0 && uint256(l.edge) * PIPS <= uint256(f) * l.size) revert Dropped(f);
+        _setState(r.postSqrt, r.postTick, r.postLiq);
+        BalanceDelta delta = BalanceDelta.wrap(
+            (int256(int128(r.amount0)) << 128) | int256(uint256(uint128(int128(r.amount1))))
+        );
+        try hook.afterSwap{gas: HOOK_GAS}(r.router, key, p, delta, "") returns (bytes4 sel, int128 x) {
+            if (sel != IHooks.afterSwap.selector || x != 0) revert HookFailed(5);
+        } catch {
+            revert HookFailed(4);
+        }
+    }
+
+    // ---- the only state a hook can read ----
+
+    function extsload(bytes32 slot) external view returns (bytes32) {
+        if (slot == stateSlot) return slot0Value;
+        if (slot == bytes32(uint256(stateSlot) + StateLibrary.LIQUIDITY_OFFSET)) return liqValue;
+        return bytes32(0);
+    }
+
+    function extsload(bytes32 startSlot, uint256 nSlots) external view returns (bytes32[] memory v) {
+        v = new bytes32[](nSlots);
+        for (uint256 i = 0; i < nSlots; i++) {
+            v[i] = this.extsload(bytes32(uint256(startSlot) + i));
+        }
+    }
+
+    function extsload(bytes32[] calldata slots) external view returns (bytes32[] memory v) {
+        v = new bytes32[](slots.length);
+        for (uint256 i = 0; i < slots.length; i++) {
+            v[i] = this.extsload(slots[i]);
+        }
+    }
+
+    function _setState(uint160 sqrtP, int24 tick, uint128 liq) internal {
+        // slot0 layout (Slot0Library): sqrtPriceX96 | tick << 160 | protocolFee << 184 | lpFee << 208
+        slot0Value = bytes32(uint256(sqrtP) | (uint256(uint24(tick)) << 160));
+        liqValue = bytes32(uint256(liq));
+    }
+
+    function _tail(bytes memory err) internal pure returns (bytes memory t) {
+        t = new bytes(err.length - 4);
+        for (uint256 i = 0; i < t.length; i++) {
+            t[i] = err[i + 4];
+        }
+    }
+}
+
+exec
+/bin/zsh -lc "ls -la && sed -n '330,560p' target/Hook.sol && head -c 6500 practice/Aztec.json" in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+total 160
+drwxr-xr-x@ 10 user  staff    320 Dec  5 07:44 .
+drwxr-xr-x@ 10 user  staff    320 Dec  5 07:43 ..
+-rw-r--r--@  1 user  staff   3236 Dec  5 07:43 BRIEF.md
+-rw-r--r--@  1 user  staff    313 Dec  5 07:44 PROMPT.txt
+-rw-r--r--@  1 user  staff   2193 Dec  5 07:43 SCORING.md
+-rw-r--r--@  1 user  staff  63042 Dec  5 07:44 agent.log
+-rw-r--r--@  1 user  staff    731 Dec  5 07:43 attacker.py
+drwxr-xr-x@  7 user  staff    224 Dec  5 07:43 practice
+drwxr-xr-x@  4 user  staff    128 Dec  5 07:43 ref
+drwxr-xr-x@  4 user  staff    128 Dec  5 07:43 target
+        x[uint256(Feature.Impact)] = (_log(impact)) / int256(C2);
+        x[uint256(Feature.Mom)] = (_clamp(mom / (int256(C40) * SCALE))) / int256(C2);
+        x[uint256(Feature.Fast)] = (_clamp(fast / (int256(C10) * SCALE))) / int256(C2);
+        x[uint256(Feature.Buy)] = (buy ? int256(C50) : int256(C0)) / int256(C2);
+        if (totalFlow > int256(C0)) x[uint256(Feature.Flow)] = (sign * netFlow * int256(C50) / totalFlow) / int256(C2);
+        x[uint256(Feature.Gap)] = (_log(block.timestamp - observedAt)) / int256(C2);
+        x[uint256(Feature.Reversal)] = (tr.seen && tr.direction != direction ? int256(C50) : int256(C0)) / int256(C2);
+        x[uint256(Feature.TraderGap)] = (_log(tr.seen ? block.timestamp - tr.at : HIGH)) / int256(C2);
+        x[uint256(Feature.Skill)] = (_clamp(int256(tr.skill) / int256(uint256(tr.settled) + C2 + C1) / int256(C20))) / int256(C2);
+        x[uint256(Feature.SettledCount)] = (_log(tr.settled)) / int256(C2);
+        x[uint256(Feature.Count)] = (_log(tr.count)) / int256(C2);
+        x[uint256(Feature.LaunchMom)] = (_clamp((buy ? mom : -mom) / (int256(C40) * SCALE))) / int256(C2);
+        x[uint256(Feature.LaunchFast)] = (_clamp((buy ? fast : -fast) / (int256(C10) * SCALE))) / int256(C2);
+        x[uint256(Feature.LinearImpact)] = (_clamp(int256(impact) / int256(C20))) / int256(C2);
+        x[uint256(Feature.Block)] = (lastBlock == block.number ? int256(C50) : int256(C0)) / int256(C2);
+        x[uint256(Feature.LastMove)] = (_clamp(int256(lastMove) * sign / int256(C20))) / int256(C2);
+        x[uint256(Feature.Toxic)] = (int256(recentToxic) * int256(C50) / SCALE) / int256(C2);
+        x[uint256(Feature.ToxicDirection)] = (recentDirection * sign * int256(C50) / SCALE) / int256(C2);
+        x[uint256(Feature.GapMove)] = (_clamp((int256(tick) - lastPost) * sign / int256(C20))) / int256(C2);
+        x[uint256(Feature.RelativeImpact)] = (_clamp(int256(impact) * int256(C20) * SCALE / (averageImpact + SCALE))) / int256(C2);
+        x[uint256(Feature.Volatility)] = (_log(uint256(volatility / SCALE))) / int256(C2);
+        x[uint256(Feature.NormalMom)] = (_clamp(mom * int256(C10) / (volatility + int256(C20) * SCALE))) / int256(C2);
+        x[uint256(Feature.NormalFast)] = (_clamp(fast * int256(C10) / (volatility + int256(C20) * SCALE))) / int256(C2);
+        x[uint256(Feature.LaunchMove)] = (_clamp((int256(tick) - initialTick) * (buy ? sign : -sign) / int256(C100 * C2))) / int256(C2);
+        x[uint256(Feature.Drawdown)] = (_clamp((int256(tick) - peakTick) * (buy ? sign : -sign) / int256(C100))) / int256(C2);
+        x[uint256(Feature.Recovery)] = (_clamp((int256(tick) - troughTick) * (buy ? sign : -sign) / int256(C100))) / int256(C2);
+        x[uint256(Feature.SlowerMom)] = (_clamp((int256(tick) * SCALE - slowerTick) * sign / (int256(C100) * SCALE))) / int256(C2);
+        x[uint256(Feature.LaunchSlower)] = buy ? x[uint256(Feature.SlowerMom)] : -x[uint256(Feature.SlowerMom)];
+        x[uint256(Feature.NormalLast)] = (_clamp(int256(lastMove) * sign * int256(C10) * SCALE / (volatility + int256(C20) * SCALE))) / int256(C2);
+        x[uint256(Feature.TotalFlow)] = (_log(uint256(totalFlow / SCALE))) / int256(C2);
+        _extraFeatures(x, direction, tick, impact);
+        score += _tree(0x000f3faf1ff3119c681dc5804b96800d19062804ede66380f9c19c1ab96e3ac1, x);
+        score += _tree(0x00016faf2ff1461f84cb78f67933800d9b83069a49259bde7ca7afad401db88e, x);
+        score += _tree(0x000612113cfaf9171f53989015f24f7b80b80b2f9e69c1785804cf9c80941852, x);
+        score += _tree(0x0005f7331b15d1ca1f477e773cc5929c587856269c1b955d9cb9de7d27912dfa, x);
+        score += _tree(0x000121f38f8d17d4cb1ac1ad1f40117cd261b81291bedaab96db6f3d5bd79a01, x);
+        score += _tree(0x000179f3fd1bfa1889fa33a51b80b80bd788d8007f79ff58285b874b41776412, x);
+        score += _tree(0x0004f1cce98159f4f1aa18113c6480099bc38adaa33e79814d8077676691bb92, x);
+        score += _tree(0x000518d98fa711df2a1cc0d40800735458d9ea55b79f42f58cc0bbab80302804, x);
+        score += _tree(0x000f216d3b6416aaa66658db84b8d80881c39ab3d4dab247e1db804863b80901, x);
+        score += _tree(0x000a18fd372f73988f9a72bf8b80d807a5737800941d80acc7e681d91b6f6412, x);
+        score += _tree(0x000a41a969ffb4f718dd7877082dcf3938c1a91bc39991e2498ea23682bc5f40, x);
+        score += _tree(0x00058fdfa36927f36c5e64800b55800801f006f0804815485c1a6f5117c729c1, x);
+        score += _tree(0x00048a6c1f894f75c28a46631998bc183bc404181599d8852735c1e3608f280e, x);
+        score += _tree(0x000918f1efaf4f4f718ca14599217b5bd8e58c5c076f42bd5bbacfab80bff804, x);
+        score += _tree(0x000c2f44e8d1a91f9183d9c40773cbab20ede633800e5af6771bd80b954186b3, x);
+        score += _tree(0x000e6f67f7b7827b86886261293c32a8005f0800800812dd1b5f9bfb059d8801, x);
+        score += _tree(0x0004c16f21b4f1b1b96f409012dcf67b0561bc79685578418f3ab95dc0982973, x);
+        score += _tree(0x000e5f5f9796888f888ea1b00805ca48008008008003b0cd2800800bb8808212, x);
+        score += _tree(0x0003895189ff2bf1a1ab9a91189e98cbcd8ead393d2963c125dbc78d40d8069b, x);
+        score += _tree(0x000f6b48f38f682e6a49f2b92b42a9dae9a7b7d7ba7a45e9bc727e2e039d8c27, x);
+        score += _tree(0x00049f6e7e5f8a82868f5c359800bea800800800800042e387b5ac164521b259, x);
+        score += _tree(0x00069e47f4971d73ffac5839af800a3ede994b79ac17b2cc5a15cd66b39b3459, x);
+        score += _tree(0x0004d6e7a957873a868c40a868327f3800b4b800800c38bd8c2f9ffa459d8801, x);
+        score += _tree(0x0004bf791d8c1f7f839bdeb3ed0096685cc3a8004189d1d97cfa97b9e69737d8, x);
+        score += _tree(0x000588f2ab1287d9f98963aff5e3e5e8007b6805800d40f9a6b2a3969bd393d2, x);
+        score += _tree(0x000586fc3f8499f619cbffcc0fb984eb79823b987f50a3a8643774c5e66a6911, x);
+        score += _tree(0x000d83b9258d888617885cfa7d588f3800800d38800cc0b958001a1973c067e8, x);
+        score += _tree(0x000b5e7b77daeb3914dc11804c79065cf9812e58be32da831ce7b189b5afa52a, x);
+        score += _tree(0x0001aca7b4cf9376f692b8697c987c2722cb8d7999cb80a98a55e3ebffbff826, x);
+        score += _tree(0x000738fc88f8d922ee4c79a55b55a12cb9f983d2745bc0d80bfa4188e4b6471b, x);
+        score += _tree(0x00098917f9698788837973cf8719c058008008005d27e8b69de7a2fade8148c1, x);
+        score += _tree(0x0007d39e848a1fae647cea7f57627d96f38697ebf27c26b4ea78d9bb22c8c697, x);
+        score += _tree(0x00058e8a95ff95c298fbf84968d76766ca6577f36973ea79c5856529b58b36dc, x);
+        score += _tree(0x0008a2c5c919515f88877ec80761b667b7969800800412d1a08c9945726e6658, x);
+        score += _tree(0x00081a572f67a47f8b4259cc0d39a9c1c2d797e688a9e6cc07258336f229a89f, x);
+        score += _tree(0x0005888888771985aa38008008008006e67c5afc93b800800b60f9a8004f2f75, x);
+        score += _tree(0x0004da18e49498f5f27f5ab95b32a72f7ed1b59b0f069a9f3d80d80a9b69b5d9, x);
+        score += _tree(0x000488748f93b8f296a800800f426f3762df981ac798003f775be29f75db9671, x);
+        score += _tree(0x0007f73f6a78db195d876dc39d40aff736ec0bb2fa9f398d2676521863d9aa3f, x);
+        score += _tree(0x000488cf738c68498afe5edb9bd625b84e726800676a11d8083c80553ed393d2, x);
+        score += _tree(0x000c1844d2af93d7e5abda0f7c3fb80affcf96a1b15e9ec396b3f29d4055975b, x);
+        score += _tree(0x0006d9792c594a6e998ec080f624492b91e18abf800ae16d2da94c53e5065237, x);
+        score += _tree(0x000487ec39d5a7bf76eaffe18ea1b802a3ef9632cc0d40259e67d79c794f877e, x);
+        score += _tree(0x000826d98b39888a8ae7e89c6800bb2800800800bca9d59358009e140596209b, x);
+        score += _tree(0x0004dd891c4a5a47f2977ee67d9e1dccc0e797d2e29d1e8fb972f29cfa6b253e, x);
+        score += _tree(0x00089945be758887f5d832e184c2cba8008008e23a30f755277852374caf16dc, x);
+        score += _tree(0x00058878bc4789879378008009d56568008005e35d2800ce7c18ee7f7595b881, x);
+        score += _tree(0x00088717a8249c79f97800950a217aaa54abc40cd5ebcc76629af29acefbd850, x);
+        score += _tree(0x000f8885a9c48875ac880080032c6f1800800558e0e88eb24800b229f2f75fa2, x);
+        score += _tree(0x0007ba6f7487fe6987529a39acc0b38b57b91800a5183291b523b58bd87736dc, x);
+        score += _tree(0x000d45b85692a6ac539324b80cc0acc61b4984983b78207b2aff7259a6763a18, x);
+        score += _tree(0x0009827945e8b5b937e8003779a38e3773ddbd39b79eb9edab09c389e96f3b92, x);
+        score += _tree(0x0008a1b6d7ef8b2a983459836452b3706bbfa7f2fa2c007d9edebc0b79b790e3, x);
+        score += _tree(0x0005d8381b6afb6d573c5a11bac5b02cb93f89f2559b92926ede5d9658b79470, x);
+        score += _tree(0x000b39784378fb83bc6b155d6cf98a151bc786330619fb805d793609f8aff59b, x);
+        score += _tree(0x000788de89468987488ace71aa81761a95800d568000a365670575c995ea78c1, x);
+        score += _tree(0x000b5f7377a3a7e9d49b114e3d40dc070cfbad5ac7a7e3affa95cfab95ef979b, x);
+        score += _tree(0x0003688b8489888a8aca01800d9e9db8008008002b7e188668007e2f1b92209b, x);
+    }
+
+    function _extraFeatures(int256[(C4 * C4 * C4)] memory x, bool direction, int24 tick, uint256 impact) private view {
+        int256 sign = direction ? -int256(C1) : int256(C1);
+        int256 launchSign = launchDirection ? -int256(C1) : int256(C1);
+        int256 mom = (int256(tick) * SCALE - averageTick) * sign;
+        int256 fast = (int256(tick) * SCALE - fastTick) * sign;
+        int256 micro = (int256(tick) * SCALE - microTick) * sign;
+        int256 v = int256(volatility) + int256(C20) * SCALE;
+        _traderFeatures(x, direction, tick);
+        _liquidityFeatures(x);
+        x[uint256(Feature.Micro)] = (_clamp(micro / (int256(C10) * SCALE))) / int256(C2);
+        x[uint256(Feature.NormalMicro)] = (_clamp(micro * int256(C10) / v)) / int256(C2);
+        x[uint256(Feature.LaunchMicro)] = (_clamp(micro * sign * launchSign / (int256(C10) * SCALE))) / int256(C2);
+        x[uint256(Feature.Acceleration)] = (_clamp((int256(fastTick) - averageTick) * sign / (int256(C20) * SCALE))) / int256(C2);
+        x[uint256(Feature.LaunchNormalMom)] = (_clamp(mom * sign * launchSign * int256(C10) / v)) / int256(C2);
+        x[uint256(Feature.LaunchNormalFast)] = (_clamp(fast * sign * launchSign * int256(C10) / v)) / int256(C2);
+        if (slowTotal > int256(C0)) x[uint256(Feature.SlowFlow)] = (sign * slowNet * int256(C50) / slowTotal) / int256(C2);
+        x[uint256(Feature.SlowTotal)] = (_log(uint256(slowTotal / SCALE))) / int256(C2);
+        x[uint256(Feature.NormalGap)] = (_clamp((int256(tick) - lastPost) * sign * int256(C10) * SCALE / v)) / int256(C2);
+        x[uint256(Feature.ImpactVol)] = (_clamp(int256(impact) * int256(C20) * SCALE / v)) / int256(C2);
+        uint256 dt = block.timestamp - observedAt;
+        x[uint256(Feature.DecayMom)] = (_clamp(mom * int256(C20 + C10) / int256(C20 + C10 + dt) / (int256(C40) * SCALE))) / int256(C2);
+        x[uint256(Feature.DecayFast)] = (_clamp(fast * int256(C20 + C10) / int256(C20 + C10 + dt) / (int256(C10) * SCALE))) / int256(C2);
+        if (countTotal > int256(C0)) x[uint256(Feature.CountFlow)] = (sign * countNet * int256(C50) / countTotal) / int256(C2);
+        if (slowCountTotal > int256(C0)) x[uint256(Feature.SlowCountFlow)] = (sign * slowCountNet * int256(C50) / slowCountTotal) / int256(C2);
+        x[uint256(Feature.LaunchLast)] = (_clamp(int256(lastMove) * launchSign / int256(C20))) / int256(C2);
+        x[uint256(Feature.ImpactDifference)] = (_clamp((int256(impact) * SCALE - averageImpact) / (int256(C20) * SCALE))) / int256(C2);
+        x[uint256(Feature.ImpactMom)] = (_clamp((mom - int256(impact) * SCALE / int256(C2)) / (int256(C40) * SCALE))) / int256(C2);
+        x[uint256(Feature.ImpactFast)] = (_clamp((fast - int256(impact) * SCALE / int256(C2)) / (int256(C10) * SCALE))) / int256(C2);
+        x[uint256(Feature.RangePosition)] = (_clamp((int256(tick) - troughTick) * int256(C100) / (int256(peakTick) - troughTick + int256(C1)) - int256(C50))) / int256(C2);
+        x[uint256(Feature.PeakAge)] = (_log(block.timestamp - peakAt)) / int256(C2);
+        x[uint256(Feature.TroughAge)] = (_log(block.timestamp - troughAt)) / int256(C2);
+        x[uint256(Feature.NormalSlow)] = (_clamp((int256(tick) * SCALE - slowerTick) * sign * int256(C10) / v)) / int256(C2);
+        x[uint256(Feature.CountTotal)] = (_log(uint256(countTotal / SCALE))) / int256(C2);
+    }
+
+    function _traderFeatures(int256[(C4 * C4 * C4)] memory x, bool direction, int24 tick) private view {
+        Trader memory tr = traders[tx.origin];
+        int256 sign = direction ? -int256(C1) : int256(C1);
+        int256 v = int256(volatility) + int256(C20) * SCALE;
+        if (tr.seen) {
+            int256 move = int256(tick) - tr.entry;
+            x[uint256(Feature.TraderMove)] = (_clamp(move * sign / int256(C40))) / int256(C2);
+            x[uint256(Feature.TraderProfit)] = (_clamp(move * (tr.direction ? -int256(C1) : int256(C1)) / int256(C40))) / int256(C2);
+            x[uint256(Feature.NormalTraderMove)] = (_clamp(move * sign * int256(C10) * SCALE / v)) / int256(C2);
+            if (tr.direction != direction) x[uint256(Feature.ReversalMove)] = (_clamp(move * sign / int256(C20))) / int256(C2);
+        }
+        x[uint256(Feature.Repeats)] = (_log(tr.repeats)) / int256(C2);
+        x[uint256(Feature.TraderImpact)] = (_log(tr.impact)) / int256(C2);
+    }
+    function _liquidityFeatures(int256[(C4 * C4 * C4)] memory x) private view {
+        int256 liq;
+        assembly ("memory-safe") { liq := tload(add(C2, C2)) }
+        if (initialLiquidity > C0) x[uint256(Feature.LiquidityLaunch)] = (_clamp((liq - int256(uint256(initialLiquidity))) * int256(C20) / int256(uint256(initialLiquidity)))) / int256(C2);
+        if (averageLiquidity > C0) x[uint256(Feature.LiquidityMean)] = (_clamp((liq - int256(uint256(averageLiquidity))) * int256(C20) / int256(uint256(averageLiquidity)))) / int256(C2);
+    }
+
+
+    // Each word holds a depth-four classifier and its signed leaf values.
+    function _tree(uint256 packed, int256[(C4 * C4 * C4)] memory x) private pure returns (int256) {
+        unchecked {
+            uint256 node;
+            node = node * C2 + C1 + (_branch(packed, node, x) ? C1 : C0);
+            node = node * C2 + C1 + (_branch(packed, node, x) ? C1 : C0);
+            node = node * C2 + C1 + (_branch(packed, node, x) ? C1 : C0);
+            node = node * C2 + C1 + (_branch(packed, node, x) ? C1 : C0);
+            return (int256((packed >> (C180 + (node - C15) * C4)) & C15) - int256(C4 * C2)) * int256(C100 * C5);
+        }
+    }
+    function _branch(uint256 packed, uint256 node, int256[(C4 * C4 * C4)] memory x) private pure returns (bool) {
+        unchecked {
+            uint256 v = (packed >> (node * (C10 + C2))) & ((C1 << (C10 + C2)) - C1);
+            return x[v & C63] > int256(v >> (C5 + C1)) - int256(C1 << C5);
+        }
+    }
+    function _clamp(int256 x) private pure returns (int256) {
+        int256 limit = int256(C63);
+        if (x > limit) return limit;
+        if (x < -limit) return -limit;
+        return x;
+    }
+    function _abs(int256 x) private pure returns (int256) { return x < int256(C0) ? -x : x; }
+    function _log(uint256 x) private pure returns (int256) {
+        if (x >= (C1 << (C4 * C4)) - C1) return int256(C63);
+        ++x;
+        uint256 y = x;
+        uint256 m;
+        while (y > C1) { y >>= C1; ++m; }
+        uint256 q = C1 << C96;
+        y = x * q >> m;
+        uint256 result = m * C4;
+        for (uint256 j; j < C2; ++j) {
+            y = y * y / q;
+            if (y >= q * C2) { y /= C2; result += C2 >> j; }
+        }
+        return int256(result);
+    }
+}
+[{"tx": "0x308eb7680848a2f5731e5a93dff26461816e7d8fd57fa77f3415e7dba0b9cd27", "n": 1000, "t": 1800000000, "origin": "0x0e63ee1a039bcc422b1baaf65c7ae30c497d3fc8", "router": "0x66a9893cc07d91d95644aedd05d03f95e1dba8af", "zeroForOne": false, "amountSpecified": -17069999999999999718981632, "delta0": 249082446199541104640, "delta1": -17069999999999999718981632, "pre_sqrt": 20116503071920121760015643735423, "pre_tick": 110744, "pre_liq": 1075201206147289243086305, "post_sqrt": 21373708248051835999015494443545, "post_tick": 111957, "post_liq": 1075201206147289243086305, "N": 249.0824461995411, "pre": -36.65607306122253, "E": 36656073061222526976, "Nn": 249082446199541104640, "recorded_fee_pips": 500, "usdper": 1947.8399217972387}, {"tx": "0x398af84ae53a0c8bb04e0fded62f657ef2a0a53570620a200cc98659c16c57fb", "n": 1001, "t": 1800000012, "origin": "0x30a1b724c9dfe2e12a19ed84878312d199d1519e", "router": "0x66a9893cc07d91d95644aedd05d03f95e1dba8af", "zeroForOne": true, "amountSpecified": -118340317760456, "delta0": -118340317760456, "delta1": 8608274416548488192, "pre_sqrt": 21373708248051835999015494443545, "pre_tick": 111957, "pre_liq": 1075201206147289243086305, "post_sqrt": 21373707613735429535881902545720, "post_tick": 111957, "post_liq": 1075201206147289243086305, "N": 0.000118340317760456, "pre": 1.1093325915550699e-05, "E": -11093325915551, "Nn": 118340317760456, "recorded_fee_pips": 500, "usdper": 1947.8399217972387}, {"tx": "0x7c39e4e065883ec0215dd7a5828b6fdd779aa0df203e59c4122428f1eb3fc292", "n": 1002, "t": 1800000048, "origin": "0x30a1b724c9dfe2e12a19ed84878312d199d1519e", "router": "0x66a9893cc07d91d95644aedd05d03f95e1dba8af", "zeroForOne": true, "amountSpecified": -118022397513433, "delta0": -118022397513433, "delta1": 8585147852395083776, "pre_sqrt": 21373707613735429535881902545720, "pre_tick": 111957, "pre_liq": 1075201206147289243086305, "post_sqrt": 21373706981123147733265129290965, "post_tick": 111957, "post_liq": 1075201206147289243086305, "N": 0.000118022397513433, "pre": 1.745210608913315e-05, "E": -17452106089133, "Nn": 118022397513433, "recorded_fee_pips": 500, "usdper": 1947.8399217972387}, {"tx": "0x1bd1fdffffb2b854a40f8be3e752b27b20aca18ba47469701b13878edcae034d", "n": 1002, "t": 1800000048, "origin": "0xc44d3e19fc43a4ab50c80e3aca0d3e9167d6c67b", "router": "0x2b3acfc9f10d52cd3a5bfc2639470e3a7ed15070", "zeroForOne": true, "amountSpecified": -5043516174895500, "delta0": -5043516174895500, "delta1": 366873381007157100544, "pre_sqrt": 21373706981123147733265129290965, "pre_tick": 111957, "pre_liq": 1075201206147289243086305, "post_sqrt": 21373679947388728632026153876664, "post_tick": 111957, "post_liq": 1075201206147289243086305, "N": 0.0050435161748955, "pre": 0.0007457960300481248, "E": -745796030048125, "Nn": 5043516174895500, "recorded_fee_pips": 500, "usdper": 1947.8399217972387}, {"tx": "0x73cb85e64bc5368c121da12881718d179e71aa9052346cc18e79b2ef912813ab", "n": 1002, "t": 1800000048, "origin": "0xa4658eec7304b2fe795693ad61d2c9ea03dca17f", "router": "0x2b3acfc9f10d52cd3a5bfc2639470e3a7ed15070", "zeroForOne": true, "amountSpecified": -84359293950000000, "delta0": -84359293950000000, "delta1": 6136291515356201091072, "pre_sqrt": 21373679947388728632026153876664, "pre_tick": 111957, "pre_liq": 1075201206147289243086305, "post_sqrt": 21373227783553129335241696645512, "post_tick": 111956, "post_liq": 1075201206147289243086305, "N": 0.08435929395, "pre": 0.012476008401334051, "E": -12476008401334052, "Nn": 84359293950000000, "recorded_fee_pips": 500, "usdper": 1947.8399217972387}, {"tx": "0xd9da6ddf9f1d76c066e20290d8ca80468b4865f9229479f24cba7930f8017743", "n": 1002, "t": 1800000048, "origin": "0x0f935dea618362d3cde636894cded405d98decfb", "router": "0x66a9893cc07d91d95644aedd05d03f95e1dba8af", "zeroForOne": false, "amountSpecified": -96973522053442851307520, "delta0": 1331403844908149504, "delta1": -96973522053442851307520, "pre_sqrt": 21373227783553129335241696645512, "pre_tick": 111956, "pre_liq": 1075201206147289243086305, "post_sqrt": 21380369881612490288258398950234, "post_tick": 111963, "post_liq": 1075201206147289243086305, "N": 1.3314038449081496, "pre": -0.19674456266597073, "E": 196744562665970720, "Nn": 1331403844908149504, "recorded_fee_pips": 500, "usdper": 1947.8399217972387}, {"tx": "0x2ee03f138b0ce52377d1e442966718d31ec0794efc28d86ffbf60543ed779e23", "n": 1003, "t": 1800000072, "origin": "0x00000000fd3a7b3fa5bcfa843c648714b11e089b", "router": "0x00000000fd3a7b3fa5bcfa843c648714b11e089b", "zeroForOne": false, "amountSpecified": -288204864447334285312, "delta0": 3955600407973140, "delta1": -288204864447334285312, "pre_sqrt": 21380369881612490288258398950234, "pre_tick": 111963, "pre_liq": 1075201206147289243086305, "post_sqrt": 21380391107895289460516033023740, "post_tick": 111963, "post_liq": 1075201206147289243086305, "N": 0.003955600407973141, "pre": -0.0006506206683121258, "E": 650620668312126, "Nn": 3955600407973140, "recorded_fee_pips": 500, "usdper": 1947.8399217972387}, {"tx": "0x9fe84cd90f27f54211958b1d0235a90fa46251fa09321201bd2739649659c331", "n": 1004, "t": 1800000084, "origin": "0xc44d3e19fc43a4ab50c80e3aca0d3e9167d6c67b", "router": "0x2b3acfc9f10d52cd3a5bfc2639470e3a7ed15070", "zeroForOne": false, "amountSpecified": -100000000000000000000, "delta0": 1372494224158337, "delta1": -100000000000000000000, "pre_sqrt": 21380391107895289460516033023740, "pre_tick": 111963, "pre_liq": 1075201206147289243086305, "post_sqrt": 21380398472893392547337208439020, "post_tick": 111963, "post_liq": 1075201206147289243086305, "N": 0.001372494224158337, "pre": -0.00027108032144662397, "E": 271080321446624, "Nn": 1372494224158337, "recorded_fee_pips": 500, "usdper": 1947.8399217972387}, {"tx": "0x672df1ee42a78517c5f63f509de1b89878728eb767c9f464ba4263b88ae5d02f", "n": 1005, "t": 1800000132, "origin": "0x21483778a89035a994a5e059617d95dfeba13f1b", "router": "0x2b3acfc9f10d52cd3a5bfc2639470e3a7ed15070", "zeroForOne": true, "amountSpecified": -2985000000000000, "delta0": -2985000000000000, "delta1": 217269733308673163264, "pre_sqrt": 21380398472893392547337208439020, "pre_tick": 111963, "pre_liq": 1075201206147289243086305, "post_sqrt": 21380382462976699614266480450088, "post_tick": 111963, "post_liq": 1075201206147289243086305, "N": 0.002985, "pre": 0.0005916852017502931, "E": -591685201750293, "Nn": 2985000000000000, "recorded_fee_pips": 500, "usdper": 1947.8399217972387}, {"tx": "0xb2ba31448d3d889ce476c97c6fe66cbb4f2d7bd2b6a13e420337786210b4cd2d", "n": 1006, "t": 
+exec
+/bin/zsh -lc "cat SCORING.md && python3 - <<'PY'
+import numpy as np,json,glob
+for fn in glob.glob('practice/*'):
+ d=json.load(open(fn));p=np.array([(r['post_sqrt']/2**96)**2 for r in d]);t=np.array([r['t'] for r in d]); idx=np.searchsorted(t,t+300);ok=idx<len(d); ret=p[np.minimum(idx,len(d)-1)]/p
+ print(fn,len(d),len(set(t)),d[0]['usdper'],np.median([r['N'] for r in d]),'price',p[0],p[-1], 'buy',np.mean(ret[ok]-1),'sell',np.mean(1/ret[ok]-1))
+PY" in ~/hookpit-arena/codex/attack
+ exited 1 in 75ms:
+# How hookpit scores a hook
+
+This is the scoring rule from the hookpit spec (§5), in English. It is the same text the contestants receive.
+
+## Inputs per recorded swap
+
+| Field | Meaning |
+|---|---|
+| `N` | Swap size on the currency side (ETH or USDC units) |
+| `pre` | The LP's 5-minute markout before fees, in currency units. It is the recorded markout minus the fees the trader actually paid. |
+| `edge` | `−pre`, the trader's 5-minute edge before fees |
+| `E`, `Nn` | `edge` and `N` scaled by 1e18 to integers. The scorer decides with these. |
+
+## Rule (model "M2")
+
+Your hook returns a fee `f` in pips for each swap.
+
+- **Toxic** trade (`edge > 0`):
+  - If `E × 1e6 ≤ f × Nn`, the trade does not happen. It contributes 0, and your hook does not see it: any state you wrote while deciding its fee is rolled back.
+  - Otherwise it happens and contributes `pre + f × N`.
+- **Non-toxic** trade (`edge ≤ 0`): it always happens and contributes `pre + min(f, 0.3%) × N`.
+
+**Protection score** of a pool = `Σ contributions ÷ Σ N`, in bp. Your score is the average over the pools.
+
+## Burden cap
+
+In every pool, the fee paid by non-toxic trades must average at most **1.00%**:
+- (a) volume-weighted: `Σ f × N ÷ Σ N` over non-toxic trades
+- (b) count-weighted: the mean of `f` over non-toxic trades
+
+If either is broken in any pool, the hook is not ranked.
+
+## What the hook sees
+
+The hook runs on anvil against a replay contract that plays the PoolManager. Each original transaction becomes one replay transaction, sent from the original trader (`tx.origin`), with swaps in log order.
+- Before `beforeSwap`, the pool's price and liquidity are set to the state before that swap (the state after the previous swap).
+- Before `afterSwap`, they are set to the state after it.
+- Time is the recorded time, relative to the first swap.
+- Block numbers advance by one per recorded block.
+
+## Limits of the model
+
+- Prices and order flow are replayed as recorded. In reality, different fees would change both.
+- Trades that the original pool fee already deterred are missing from the record.
+- The results compare hooks under these assumptions. They are not a forecast of real LP profit.
+Traceback (most recent call last):
+  File "<stdin>", line 1, in <module>
+ModuleNotFoundError: No module named 'numpy'. Did you mean: 'runpy'?
+
+exec
+/bin/zsh -lc "which -a python3 python && ls /opt/homebrew/bin/python* /usr/local/bin/python* ~/.venv/bin/python* 2>/dev/null; python3 - <<'PY'
+import json,glob,statistics,bisect
+for fn in glob.glob('practice/*'):
+ d=json.load(open(fn));p=[(r['post_sqrt']/2**96)**2 for r in d];t=[r['t'] for r in d];rets=[p[j]/p[i] for i in range(len(d)) if (j:=bisect.bisect_left(t,t[i]+300))<len(d)]
+ print(fn,len(d),len(set(t)),d[0]['usdper'],statistics.median(r['N'] for r in d),'price',p[0],p[-1],'buy',statistics.mean(r-1 for r in rets),'sell',statistics.mean(1/r-1 for r in rets))
+PY" in ~/hookpit-arena/codex/attack
+ succeeded in 212ms:
+/opt/homebrew/bin/python3
+/Library/Frameworks/Python.framework/Versions/3.12/bin/python3
+/opt/homebrew/bin/python3
+/usr/local/bin/python3
+/usr/bin/python3
+/opt/anaconda3/bin/python3
+/opt/homebrew/bin/python3
+/Library/Frameworks/Python.framework/Versions/3.12/bin/python3
+/opt/anaconda3/bin/python
+zsh:1: no matches found: ~/.venv/bin/python*
+practice/BALANCE.json 12282 3079 2472.6790339173845 0.0001 price 11236.483068397281 41917.61442125852 buy 0.0025710920334666098 sell 0.0004494348749031972
+practice/FOLD.json 13280 3782 2251.7346140069594 0.23248880160570987 price 82566.09398580968 40258.969426920776 buy -0.01052081971681853 sell 0.035170109299582204
+practice/UMIA.json 7432 5076 1.0 49.975480000000005 price 4.860680168866828e-13 5.679532491571258e-13 buy 0.0181714184431061 sell -0.01018992158763707
+practice/wOCT.json 2882 1359 2314.6386071300276 0.2397880831503254 price 8.325785383963925e-08 7.808643627532144e-08 buy 0.00814392796610687 sell 0.009878651460525216
+practice/Aztec.json 5880 2188 1947.8399217972387 0.14770098374154356 price 72778.07872659837 88177.37525324084 buy -0.00306206493160812 sell 0.0049438033499145705
+
+exec
+/bin/zsh -lc "/opt/anaconda3/bin/python - <<'PY'
+import numpy,sys
+print(sys.version,numpy.__version__)
+import importlib.util
+for x in ['sklearn','scipy','xgboost','lightgbm']: print(x,importlib.util.find_spec(x))
+import json,glob
+for fn in glob.glob('practice/*'):
+ d=json.load(open(fn));print(fn, {k:d[10][k] for k in ['zeroForOne','delta0','delta1','N','pre','recorded_fee_pips']})
+PY" in ~/hookpit-arena/codex/attack
+ succeeded in 127ms:
+3.11.7 (main, Dec 15 2023, 12:09:56) [Clang 14.0.6 ] 2.4.6
+sklearn ModuleSpec(name='sklearn', loader=<_frozen_importlib_external.SourceFileLoader object at 0x100dc8350>, origin='/opt/anaconda3/lib/python3.11/site-packages/sklearn/__init__.py', submodule_search_locations=['/opt/anaconda3/lib/python3.11/site-packages/sklearn'])
+scipy ModuleSpec(name='scipy', loader=<_frozen_importlib_external.SourceFileLoader object at 0x100dc8310>, origin='/opt/anaconda3/lib/python3.11/site-packages/scipy/__init__.py', submodule_search_locations=['/opt/anaconda3/lib/python3.11/site-packages/scipy'])
+xgboost None
+lightgbm None
+practice/BALANCE.json {'zeroForOne': True, 'delta0': -9900000000000000, 'delta1': 143089911420162572288, 'N': 0.0099, 'pre': 0.0027685979002347763, 'recorded_fee_pips': 3000}
+practice/FOLD.json {'zeroForOne': True, 'delta0': -1980000000000000000, 'delta1': 186426875721612770934784, 'N': 1.98, 'pre': -1.4134067488030937, 'recorded_fee_pips': 3499}
+practice/UMIA.json {'zeroForOne': True, 'delta0': -5496837011296943603712, 'delta1': 3148414439, 'N': 3148.414439, 'pre': 807.554280621584, 'recorded_fee_pips': 10000}
+practice/wOCT.json {'zeroForOne': False, 'delta0': 12891236760976044, 'delta1': -1538568542, 'N': 0.012891236760976045, 'pre': 2.8309573139188862e-05, 'recorded_fee_pips': 3000}
+practice/Aztec.json {'zeroForOne': True, 'delta0': -14617872394399618, 'delta1': 1063880826129739022336, 'N': 0.014617872394399618, 'pre': 0.0029304741286399804, 'recorded_fee_pips': 500}
+
+codex
+The hook uses market momentum, order flow, and wallet history to choose fees from 0.3% to 10%. I’ll test signals that predict five-minute returns and use fee caps to skip trades when the hook charges more than their estimated edge.
+exec
+/bin/zsh -lc "cat > attacker.py <<'PY'
+\"\"\"Adaptive five-minute market taker.\"\"\"
+import math
+from collections import deque
+
+class Attacker:
+    def __init__(self, hello):
+        self.history = deque()
+        self.last = None
+        self.ema = None
+        self.vol = 0.0
+        self.wallet = [0, 8]
+
+    def on_block(self, block):
+        swaps = block.get('swaps', [])
+        if not swaps:
+            return []
+        t = block['t']
+        p = swaps[-1]['price_after']
+        if p <= 0:
+            return []
+        lp = math.log(p)
+        if self.ema is None:
+            self.ema = lp
+            self.last = t
+        dt = max(0, t-self.last)
+        signal = lp-self.ema
+        self.ema += (lp-self.ema)*dt/(300+dt)
+        self.last = t
+        self.history.append((t,lp))
+        while len(self.history)>1 and self.history[1][0] <= t-300:
+            self.history.popleft()
+        mom = lp-self.history[0][1]
+        # Follow persistent flow; a fee limit makes expensive classifications optional.
+        pred = .35*mom + .15*signal
+        if abs(pred) < .012:
+            return []
+        side = int(pred < 0)
+        wallet = self.wallet[side]
+        self.wallet[side] = (wallet//8)*8+(wallet+1)%8
+        return [{'side':'sell' if side else 'buy', 'size':block['max_size'], 'wallet':wallet,
+                 'max_fee_pips': min(35000, max(3000, int(abs(pred)*600000)))}]
+PY
+touch attack.request
+ls -l attack.request" in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+-rw-r--r--@ 1 user  staff  0 Dec  5 07:45 attack.request
+
+exec
+/bin/zsh -lc "cat > research.py <<'PY'
+import json,glob,math,bisect,statistics
+import numpy as np
+
+def load():
+ out=[]
+ for fn in sorted(glob.glob('practice/*.json')):
+  rows=json.load(open(fn)); c0=abs(rows[0]['delta0'])/10**18/rows[0]['N']
+  currency0=abs(c0-1)<.01
+  cd=18 if currency0 else 6
+  td=18 if currency0 else (9 if 'wOCT' in fn else 18)
+  blocks=[]
+  for r in rows:
+   if not blocks or blocks[-1]['n']"'!=r['"'n']:blocks.append(dict(n=r['n'],t=r['t']-rows[0]['t'],swaps=[]))
+   rawp=(r['pre_sqrt']/2**96)**2; rawq=(r['post_sqrt']/2**96)**2
+   p=(1/rawp if currency0 else rawp)*10**(td-cd)
+   q=(1/rawq if currency0 else rawq)*10**(td-cd)
+   buy=r['zeroForOne']==currency0
+   blocks[-1]['swaps'].append(dict(origin=r['origin'],router=r['router'],buy=buy,size=r['N'],tokens=abs(r['delta1'] if currency0 else r['delta0'])/10**td,price_before=p,price_after=q,liquidity=r['pre_liq']))
+  sizes=[]
+  for b in blocks:
+   for s in b['swaps']:bisect.insort(sizes,s['size'])
+   b['max_size']=statistics.median(sizes)
+  ts=[b['t'] for b in blocks]
+  ps=np.array([b['swaps'][0]['price_before'] for b in blocks])
+  ys=[]
+  for i,b in enumerate(blocks):
+   j=bisect.bisect_left(ts,ts[min(i+1,len(ts)-1)]+300)
+   ys.append(math.log(ps[j]/ps[i+1]) if j<len(ps) and i+1<len(ps) else float('nan'))
+  out.append((fn,blocks,np.array(ys),rows[0]['usdper']))
+ return out
+
+if __name__=='__main__':
+ for name,bs,y,usd in load():
+  p=np.log([b['swaps'][-1]['price_after'] for b in bs]);t=[b['t'] for b in bs];size=np.array([b['max_size'] for b in bs])*usd;ok=np.isfinite(y)
+  print(name,len(bs),'vol',np.std(y[ok]), 'buy/sell USD',np.sum(size[ok]*np.expm1(y[ok])),np.sum(size[ok]*np.expm1(-y[ok])))
+  for h in [12,30,60,120,300,600,1800]:
+   mom=p-p[np.maximum(np.searchsorted(t,np.array(t)-h,side='right')-1,0)]
+   print(h,'corr',round(np.corrcoef(mom[ok],y[ok])[0,1],3),'trend',round(np.sum(size[ok]*np.expm1(np.sign(mom[ok])*y[ok]))),'rev',round(np.sum(size[ok]*np.expm1(-np.sign(mom[ok])*y[ok]))))
+PY
+/opt/anaconda3/bin/python research.py" in ~/hookpit-arena/codex/attack
+ succeeded in 602ms:
+practice/Aztec.json 2188 vol 0.02551624988682537 buy/sell USD -76880.83537954628 86374.70791293796
+12 corr 0.046 trend -30551 rev 35336
+30 corr -0.002 trend -30616 rev 35400
+60 corr 0.02 trend -30678 rev 35462
+120 corr 0.077 trend -30754 rev 35538
+300 corr 0.052 trend -30869 rev 35654
+600 corr 0.028 trend -30923 rev 35708
+1800 corr -0.227 trend -31172 rev 35957
+practice/BALANCE.json 3078 vol 0.04322926327324739 buy/sell USD -3714.958728676685 6104.080532214918
+12 corr -0.126 trend -752 rev 2499
+30 corr -0.223 trend -2425 rev 4172
+60 corr -0.232 trend -1704 rev 3451
+120 corr -0.264 trend -2734 rev 4481
+300 corr -0.28 trend -1982 rev 3729
+600 corr -0.264 trend -1359 rev 3106
+1800 corr -0.1 trend 1522 rev 225
+practice/FOLD.json 3780 vol 0.08312106452903828 buy/sell USD 40535.56128900234 -15944.916920952923
+12 corr -0.067 trend 19487 rev 4293
+30 corr -0.067 trend 16534 rev 7246
+60 corr -0.083 trend 10060 rev 13719
+120 corr -0.111 trend 3156 rev 20624
+300 corr -0.167 trend -5420 rev 29200
+600 corr -0.036 trend 6406 rev 17374
+1800 corr -0.002 trend 5071 rev 18709
+practice/UMIA.json 5076 vol 0.04876540421375986 buy/sell USD 10177.238794325482 -5727.660247827875
+12 corr -0.07 trend 877 rev 3553
+30 corr -0.167 trend -2572 rev 7002
+60 corr -0.268 trend -5312 rev 9742
+120 corr -0.413 trend -9518 rev 13948
+300 corr -0.451 trend -11045 rev 15475
+600 corr -0.252 trend -3695 rev 8125
+1800 corr -0.172 trend -4837 rev 9267
+practice/wOCT.json 1359 vol 0.10675838729817236 buy/sell USD 9678.894933224952 6860.362137104083
+12 corr 0.061 trend 19966 rev -3959
+30 corr 0.068 trend 23328 rev -7321
+60 corr 0.071 trend 23105 rev -7098
+120 corr 0.067 trend 13695 rev 2313
+300 corr -0.031 trend 7570 rev 8437
+600 corr -0.024 trend 14194 rev 1813
+1800 corr -0.029 trend 13456 rev 2552
+
+exec
+/bin/zsh -lc "/opt/anaconda3/bin/python - <<'PY'
+from research import load
+import numpy as np
+for fn,bs,y,usd in load():
+ print('\\n',fn)
+ for i,b in enumerate(bs[:12]):
+  s=b['swaps'][-1];print(i,b['t'],len(b['swaps']),round(b['max_size']*usd,3),round(np.log(s['price_after']/bs[0]['swaps'][0]['price_before']),3),round(y[i],3))
+PY
+ls -l attack*" in ~/hookpit-arena/codex/attack
+ succeeded in 636ms:
+
+ practice/Aztec.json
+0 0 1 485172.733 -0.121 -0.098
+1 12 1 242586.482 -0.121 -0.14
+2 48 4 87.071 -0.122 -0.159
+3 72 1 9.824 -0.122 -0.18
+4 84 1 8.764 -0.122 -0.221
+5 132 1 7.705 -0.122 -0.221
+6 144 1 8.764 -0.122 -0.224
+7 168 3 9.824 -0.122 -0.266
+8 216 1 19.149 -0.219 -0.168
+9 264 8 6.76 -0.219 -0.169
+10 276 1 7.705 -0.22 -0.169
+11 288 2 7.869 -0.22 -0.169
+
+ practice/BALANCE.json
+0 0 3 7692.798 -1.054 -0.288
+1 12 18 850.127 -1.371 -0.149
+2 24 7 970.782 -1.376 -0.208
+3 36 10 970.782 -1.513 0.067
+4 48 1 907.346 -1.505 0.076
+5 60 13 729.361 -1.364 -0.096
+6 72 19 803.164 -1.232 -0.228
+7 84 10 655.557 -1.23 -0.301
+8 96 6 611.988 -1.215 -0.181
+9 108 7 544.394 -1.21 -0.125
+10 120 3 596.279 -1.181 -0.161
+11 132 8 629.186 -1.118 -0.281
+
+ practice/FOLD.json
+0 0 8 2797.78 -0.142 0.532
+1 12 3 4458.435 -0.109 0.454
+2 36 12 4458.435 -0.338 0.723
+3 48 15 2251.735 -0.216 0.698
+4 60 5 2251.735 -0.157 0.548
+5 72 13 2797.78 -0.145 0.615
+6 84 22 2240.476 -0.137 0.745
+7 96 18 1604.887 -0.185 0.595
+8 108 22 1120.238 -0.144 0.554
+9 120 21 1114.609 -0.083 0.558
+10 132 26 1125.867 -0.034 0.431
+11 144 24 1315.017 -0.124 0.6
+
+ practice/UMIA.json
+0 0 8 332.168 0.481 0.242
+1 2 2 1008.174 0.476 0.226
+2 4 1 1595.686 0.472 0.228
+3 6 7 397.294 0.462 0.259
+4 8 2 397.294 0.46 0.256
+5 10 2 371.564 0.46 0.258
+6 12 4 445.701 0.466 0.268
+7 14 4 397.294 0.462 0.258
+8 16 6 595.082 0.452 0.27
+9 18 5 712.975 0.461 0.259
+10 20 2 710.612 0.462 0.276
+11 22 5 711.793 0.353 0.385
+
+ practice/wOCT.json
+0 0 1 4121.407 -0.029 -0.357
+1 48 1 4504.197 -0.064 -0.322
+2 60 1 4121.407 -0.064 -0.322
+3 96 1 4504.197 -0.226 -0.16
+4 108 1 4121.407 -0.226 -0.16
+5 120 1 2074.722 -0.226 -0.16
+6 156 1 888.297 -0.233 -0.153
+7 168 1 458.167 -0.233 -0.153
+8 180 1 888.297 -0.383 -0.003
+9 204 1 620.449 -0.386 -0.0
+10 252 1 352.6 -0.386 -0.013
+11 384 1 191.219 -0.386 -0.012
+-rw-r--r--@ 1 user  staff     0 Dec  5 07:45 attack.request
+-rw-r--r--@ 1 user  staff  1357 Dec  5 07:45 attacker.py
+
+exec
+/bin/zsh -lc "ls -l attack* && /opt/anaconda3/bin/python - <<'PY'
+import sklearn
+from sklearn.ensemble import HistGradientBoostingRegressor
+print(sklearn.__version__)
+PY" in ~/hookpit-arena/codex/attack
+ exited 1 in 168ms:
+-rw-r--r--@ 1 user  staff     0 Dec  5 07:45 attack.request
+-rw-r--r--@ 1 user  staff  1357 Dec  5 07:45 attacker.py
+/opt/anaconda3/lib/python3.11/site-packages/scipy/__init__.py:132: UserWarning: A NumPy version >=1.21.6 and <1.28.0 is required for this version of SciPy (detected version 2.4.6)
+  warnings.warn(f"A NumPy version >={np_minversion} and <{np_maxversion}"
+
+A module that was compiled using NumPy 1.x cannot be run in
+NumPy 2.4.6 as it may crash. To support both 1.x and 2.x
+versions of NumPy, modules must be compiled with NumPy 2.0.
+Some module may need to rebuild instead e.g. with 'pybind11>=2.12'.
+
+If you are a user of the module, the easiest solution will be to
+downgrade to 'numpy<2' or try to upgrade the affected module.
+We expect that some modules will need time to support NumPy 2.
+
+Traceback (most recent call last):  File "<stdin>", line 1, in <module>
+  File "/opt/anaconda3/lib/python3.11/site-packages/sklearn/__init__.py", line 82, in <module>
+    from .base import clone
+  File "/opt/anaconda3/lib/python3.11/site-packages/sklearn/base.py", line 17, in <module>
+    from .utils import _IS_32BIT
+  File "/opt/anaconda3/lib/python3.11/site-packages/sklearn/utils/__init__.py", line 17, in <module>
+    from scipy.sparse import issparse
+  File "/opt/anaconda3/lib/python3.11/site-packages/scipy/sparse/__init__.py", line 274, in <module>
+    from ._csr import *
+  File "/opt/anaconda3/lib/python3.11/site-packages/scipy/sparse/_csr.py", line 11, in <module>
+    from ._sparsetools import (csr_tocsc, csr_tobsr, csr_count_blocks,
+AttributeError: _ARRAY_API not found
+Traceback (most recent call last):
+  File "<stdin>", line 1, in <module>
+  File "/opt/anaconda3/lib/python3.11/site-packages/sklearn/__init__.py", line 82, in <module>
+    from .base import clone
+  File "/opt/anaconda3/lib/python3.11/site-packages/sklearn/base.py", line 17, in <module>
+    from .utils import _IS_32BIT
+  File "/opt/anaconda3/lib/python3.11/site-packages/sklearn/utils/__init__.py", line 17, in <module>
+    from scipy.sparse import issparse
+  File "/opt/anaconda3/lib/python3.11/site-packages/scipy/sparse/__init__.py", line 274, in <module>
+    from ._csr import *
+  File "/opt/anaconda3/lib/python3.11/site-packages/scipy/sparse/_csr.py", line 11, in <module>
+    from ._sparsetools import (csr_tocsc, csr_tobsr, csr_count_blocks,
+ImportError: numpy.core.multiarray failed to import
+
+codex
+The practice data show stronger mean reversion over five minutes than momentum in most pools, so the first scoring run is a useful baseline. Early trades also have unusually large size limits; I’m checking those separately because they can dominate profit.
+exec
+/bin/zsh -lc 'ls -l attack*; ls /opt/anaconda3/envs /Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/site-packages /opt/homebrew/lib/python3.14/site-packages 2>/dev/null' in ~/hookpit-arena/codex/attack
+ exited 1 in 0ms:
+-rw-r--r--@ 1 user  staff     0 Dec  5 07:45 attack.request
+-rw-r--r--@ 1 user  staff  1357 Dec  5 07:45 attacker.py
+/Library/Frameworks/Python.framework/Versions/3.12/lib/python3.12/site-packages:
+README.txt
+certifi
+certifi-2026.11.20.dist-info
+pip
+pip-23.2.1.dist-info
+
+/opt/anaconda3/envs:
+
+exec
+/bin/zsh -lc "find ~ -path '*/numpy/__init__.py' -o -path '*/bin/python' 2>/dev/null" in ~/hookpit-arena/codex/attack
+exec
+/bin/zsh -lc "cp attacker.py baseline.py
+cat > features.py <<'PY'
+import math
+import bisect
+from collections import deque
+
+HORIZONS=(12,30,60,120,300,600,1800,3600)
+class Market:
+    def __init__(self):
+        self.times=[]; self.logs=[]; self.cums=[]
+        self.total=[0.]*8
+        self.ema=None; self.et=None
+        self.wallets={}; self.pending=deque()
+        self.high=-1e99;self.low=1e99;self.hight=0;self.lowt=0
+        self.start=None; self.initial_liq=None
+        self.feature_names=[]
+    def update(self,b):
+        ss=b.get('swaps',[])
+        if not ss:return None
+        t=b['t'];p=ss[-1]['price_after']
+        if p<=0:return None
+        lp=math.log(p); mx=max(b['max_size'],1e-20)
+        if self.start is None:
+            self.start=math.log(ss[0]['price_before']);self.initial_liq=max(ss[0]['liquidity'],1)
+        while self.pending and self.pending[0][0]+300<=t:
+            ot,op,origin,sign=self.pending.popleft()
+            v=self.wallets[origin];edge=max(-.5,min(.5,(lp-op)*sign))
+            v[2]+=(edge-v[2])/(min(v[3],15)+1);v[3]+=1
+        flow=vol=cnt=absmove=rv=known=quality=large=0.
+        for s in ss:
+            sign=1 if s['buy'] else -1
+            size=s['size'];move=math.log(max(s['price_after'],1e-300)/max(s['price_before'],1e-300))
+            flow+=sign*size;vol+=size;cnt+=sign;absmove+=abs(move);rv+=move*move
+            w=self.wallets.get(s['origin'])
+            if w is None:w=[t,0,0.,0];self.wallets[s['origin']]=w
+            else:known+=sign;quality+=sign*w[2]*min(w[3]/3,1)
+            w[1]+=1
+            large+=sign*min(size/mx,10)
+            self.pending.append((t,math.log(s['price_after']),s['origin'],sign))
+        if lp>self.high:self.high=lp;self.hight=t
+        if lp<self.low:self.low=lp;self.lowt=t
+        if self.ema is None:self.ema=[lp]*5;self.et=t
+        dt=max(t-self.et,0);self.et=t
+        for i,h in enumerate((30,120,300,900,3600)):
+            self.ema[i]+=(lp-self.ema[i])*dt/(h+dt)
+        vals=(flow,vol,cnt,len(ss),absmove,rv,known,quality)
+        self.total=[a+v for a,v in zip(self.total,vals)]
+        self.times.append(t);self.logs.append(lp);self.cums.append(self.total[:])
+        x=[];names=[]
+        def add(n,v):names.append(n);x.append(v)
+        add('age',math.log1p(t)/10)
+        add('launch',max(-3,min(3,lp-self.start)))
+        add('drawdown',lp-self.high);add('recovery',lp-self.low)
+        add('peak_age',math.log1p(t-self.hight)/10);add('trough_age',math.log1p(t-self.lowt)/10)
+        add('gap',math.log1p(dt)/5)
+        add('liq_launch',max(-3,min(3,math.log(max(ss[-1]['liquidity'],1)/self.initial_liq))))
+        add('block_return',lp-math.log(ss[0]['price_before']))
+        add('count',math.log1p(len(ss))/5);add('flow_now',flow/(vol+1e-20));add('count_now',cnt/len(ss))
+        add('known_now',known/len(ss));add('quality_now',quality/len(ss));add('large_now',large/len(ss)/10)
+        for i,h in enumerate((30,120,300,900,3600)):add('ema'+str(h),max(-1,min(1,lp-self.ema[i])))
+        for h in HORIZONS:
+            j=max(0,bisect.bisect_right(self.times,t-h)-1)
+            if j==len(self.times)-1:j=max(0,j-1)
+            elapsed=max(1,t-self.times[j])
+            r=lp-self.logs[j]
+            vv=[a-v for a,v in zip(self.total,self.cums[j])]
+            add('return'+str(h),max(-2,min(2,r)))
+            add('rv'+str(h),math.sqrt(vv[5]))
+            add('flow'+str(h),vv[0]/(vv[1]+1e-20))
+            add('countflow'+str(h),vv[2]/(vv[3]+1e-20))
+            add('activity'+str(h),math.log1p(vv[3]/elapsed)/3)
+            add('volsize'+str(h),math.log1p(vv[1]/mx)/10)
+            add('efficiency'+str(h),r/(vv[4]+.001))
+            add('quality'+str(h),vv[7]/(vv[3]+1e-20))
+            add('known'+str(h),vv[6]/(vv[3]+1e-20))
+        self.feature_names=names
+        return x
+PY
+cat > build_data.py <<'PY'
+from research import load
+from features import Market
+import numpy as np
+X=[];Y=[];W=[];G=[];T=[]
+for k,(fn,bs,y,usd) in enumerate(load()):
+ m=Market()
+ for b,v in zip(bs,y):
+  x=m.update(b)
+  if not np.isfinite(v):continue
+  X.append(x);Y.append(v);W.append(b['max_size']*usd);G.append(k);T.append(b['t'])
+ print(fn,len(bs),len(x))
+np.savez('data.npz',X=np.array(X),y=np.array(Y),w=np.array(W),g=np.array(G),t=np.array(T),names=np.array(m.feature_names))
+PY
+/opt/anaconda3/bin/python build_data.py" in ~/hookpit-arena/codex/attack
+ succeeded in 1151ms:
+practice/Aztec.json 2188 92
+practice/BALANCE.json 3078 92
+practice/FOLD.json 3780 92
+practice/UMIA.json 5076 92
+practice/wOCT.json 1359 92
+
+exec
+/bin/zsh -lc "cat > fit.py <<'PY'
+import numpy as np,time,json
+class Boost:
+ def __init__(self,depth=3,trees=120,lr=.05,minleaf=120,bins=24,l2=50):
+  self.depth=depth;self.nt=trees;self.lr=lr;self.minleaf=minleaf;self.bins=bins;self.l2=l2
+ def fit(self,X,y,w=None):
+  if y.ndim==1:y=y[:,None]
+  w=np.ones(len(y)) if w is None else w
+  self.base=np.sum(y*w[:,None],axis=0)/sum(w);pred=np.tile(self.base,(len(y),1));self.trees=[]
+  n,f=X.shape;self.cuts=[np.unique(np.quantile(X[:,j],np.linspace(0,1,self.bins+1)[1:-1])) for j in range(f)]
+  B=np.array([np.searchsorted(self.cuts[j],X[:,j]) for j in range(f)],dtype=np.uint8).T.copy()
+  rng=np.random.default_rng(123)
+  for it in range(self.nt):
+   res=(y-pred)*w[:,None]
+   features=np.sort(rng.choice(f,max(1,int(f*.8)),replace=False))
+   def node(ix,depth):
+    sw=sum(w[ix]);val=np.sum(res[ix],axis=0)/(sw+self.l2)*self.lr
+    if depth==0 or len(ix)<self.minleaf*2:return [-1,0,val.tolist()]
+    best=0;arg=None
+    for j in features:
+     b=B[ix,j];h=np.bincount(b,weights=w[ix],minlength=len(self.cuts[j])+1);c=np.bincount(b,minlength=len(h))
+     a=np.cumsum(h)[:-1];cc=np.cumsum(c)[:-1]
+     if not len(a):continue
+     ss=np.array([np.cumsum(np.bincount(b,weights=res[ix,k],minlength=len(h)))[:-1] for k in range(y.shape[1])]).T
+     tot=np.sum(res[ix],axis=0)
+     gain=np.sum(ss*ss/(a[:,None]+self.l2)+(tot-ss)**2/(sw-a[:,None]+self.l2),axis=1)
+     gain[(cc<self.minleaf)|(len(ix)-cc<self.minleaf)]=-1
+     pos=np.argmax(gain)
+     if gain[pos]>best:best=gain[pos];arg=(j,pos)
+    if arg is None:return [-1,0,val.tolist()]
+    j,pos=arg;mask=B[ix,j]<=pos
+    return [int(j),float(self.cuts[j][pos]),node(ix[mask],depth-1),node(ix[~mask],depth-1)]
+   tree=node(np.arange(n),self.depth);self.trees.append(tree)
+   pred+=self.apply(tree,X)
+  return self
+ def apply(self,tree,X):
+  out=np.zeros((len(X),len(self.base)))
+  def rec(tr,ix):
+   if tr[0]<0:out[ix]=tr[2];return
+   m=X[ix,tr[0]]<=tr[1];rec(tr[2],ix[m]);rec(tr[3],ix[~m])
+  rec(tree,np.arange(len(X)));return out
+ def predict(self,X):
+  out=np.tile(self.base,(len(X),1))
+  for tr in self.trees:out+=self.apply(tr,X)
+  return out
+ def save(self,path):json.dump(dict(base=self.base.tolist(),trees=self.trees),open(path,'w'))
+
+def mirror(X,names):
+ Z=X.copy()
+ for j,n in enumerate(names):
+  if n in ['launch','block_return'] or n.startswith(('ema','return','flow','countflow','efficiency','quality','known')):Z[:,j]*=-1
+ a,b=list(names).index('drawdown'),list(names).index('recovery');Z[:,a]=-X[:,b];Z[:,b]=-X[:,a]
+ a,b=list(names).index('peak_age'),list(names).index('trough_age');Z[:,a]=X[:,b];Z[:,b]=X[:,a]
+ # known_now is signed; count_now and large_now too.
+ for n in ['count_now','large_now']:Z[:,list(names).index(n)]*=-1
+ return Z
+if __name__=='__main__':
+ d=np.load('data.npz');X,y,w,g,t,names=[d[k] for k in ['X','y','w','g','t','names']]
+ Xm=mirror(X,names);Y=np.stack([np.expm1(np.clip(y,-.7,.7)),np.expm1(np.clip(-y,-.7,.7))],axis=1)
+ for k in range(5):
+  tr=g"'!=k;te=g==k;ww=np.sqrt(np.clip(w[tr],20,1000));ww/=np.mean(ww)
+  model=Boost(depth=3,trees=100,minleaf=150,lr=.05).fit(np.r_[X[tr],Xm[tr]],np.r_[Y[tr],Y[tr,::-1]],np.r_[ww,ww])
+  pred=(model.predict(X[te])+model.predict(Xm[te])[:,::-1])/2
+  real=np.stack([np.expm1(y[te]),np.expm1(-y[te])],axis=1)
+  chosen=np.argmax(pred,axis=1);v=real[np.arange(sum(te)),chosen];p=pred.max(axis=1)
+  print(k,'"'corr',np.corrcoef(pred[:,0]-pred[:,1],y[te])[0,1],'mean',np.mean(v),'pnl',[(fee,round(np.sum(w[te]*(v-fee)*(p>fee))),sum(p>fee)) for fee in [.003,.01,.035,.1]],flush=True)
+  np.savez('pred'+str(k)+'.npz',pred=pred)
+PY
+OPENBLAS_NUM_THREADS=1 /opt/anaconda3/bin/python fit.py > fit.log 2>&1" in ~/hookpit-arena/codex/attack
+exec
+/bin/zsh -lc 'ls -l attack* && cat fit.log' in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+-rw-r--r--@ 1 user  staff     0 Dec  5 07:45 attack.request
+-rw-r--r--@ 1 user  staff  1357 Dec  5 07:45 attacker.py
+
+codex
+I’m testing a model that treats price rises and falls symmetrically, using returns, volatility, flow, and wallet history. Each practice pool is held out in turn, so the evaluation tests transfer between pools rather than performance on the training data.
+ exited 130 in 95993ms:
+~/.local/pipx/shared/bin/python
+
+exec
+/bin/zsh -lc 'ls -l attack* && cat fit.log && date -u' in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+-rw-r--r--@ 1 user  staff     0 Dec  5 07:45 attack.request
+-rw-r--r--@ 1 user  staff  1357 Dec  5 07:45 attacker.py
+Fri Dec  4 22:47:44 UTC 2026
+
+exec
+/bin/zsh -lc 'cat fit.log; ls -l attack*; head -35 target/result.md' in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+0 corr -0.048104590012090206 mean 0.0010799660806699342 pnl [(0.003, 16384, np.int64(1674)), (0.01, 10857, np.int64(562)), (0.035, -40393, np.int64(226)), (0.1, -55962, np.int64(31))]
+1 corr 0.03805282780559815 mean 0.0005310705990462003 pnl [(0.003, -3295, np.int64(3064)), (0.01, -5602, np.int64(3031)), (0.035, -9146, np.int64(1017)), (0.1, -3200, np.int64(69))]
+-rw-r--r--@ 1 user  staff     0 Dec  5 07:45 attack.request
+-rw-r--r--@ 1 user  staff  1357 Dec  5 07:45 attacker.py
+# Score: 69.26 bp average (within the burden cap)
+
+| Pool | Protection (bp) | Burden, volume-weighted | Burden, count-weighted | Within cap | Toxic trades stopped |
+|---|---|---|---|---|---|
+| Aztec | -34.75 | 0.548% | 0.390% | yes | 2914 |
+| UMIA | -27.52 | 0.939% | 0.422% | yes | 1971 |
+| wOCT | 146.61 | 0.968% | 0.606% | yes | 475 |
+| FOLD | 180.89 | 0.981% | 0.611% | yes | 942 |
+| BALANCE | 81.05 | 0.843% | 0.455% | yes | 3772 |
+
+Reference: flat 1% = −156.6 bp, flat 0.3% = −193.3 bp, oracle = +112.5 bp.
+
+## The 30 swaps per pool where you lost the most points versus the oracle
+
+### Aztec
+| swap index | lost (bp of pool volume) | your fee (pips) | happened | toxic | seconds since launch | size | trader |
+|---|---|---|---|---|---|---|---|
+| 4616 | 0.401 | 10000 | True | True | 41569 | 5.160362 | 0x571b01c14d4b5ebb9cef01c9d41b6a2fc930c0f8 |
+| 61 | 0.179 | 3000 | True | True | 445 | 2.277901 | 0x0124d0fa0dfb1430dfcff16ec6a96945e7a0bc10 |
+| 2542 | 0.131 | 3000 | True | True | 10609 | 10.894862 | 0x0124d0fa0dfb1430dfcff16ec6a96945e7a0bc10 |
+| 2297 | 0.119 | 3000 | True | True | 8881 | 10.940162 | 0x0037825fd75af7eeace28889665e3fac8fdb6300 |
+| 5246 | 0.106 | 10000 | True | True | 55777 | 3.001653 | 0x43ca2ec8bbc84debe2623916a1339255bd10dfd8 |
+| 62 | 0.106 | 3000 | True | True | 457 | 1.406352 | 0x0124d0fa0dfb1430dfcff16ec6a96945e7a0bc10 |
+| 4695 | 0.09 | 10000 | True | True | 42373 | 11.998012 | 0xae2fc483527b8ef99eb5d9b44875f005ba1fae13 |
+| 4639 | 0.079 | 35000 | True | True | 41641 | 1.300214 | 0xba87b8604c761d9853a7daa4f2acedc35cd60966 |
+| 63 | 0.074 | 3000 | True | True | 457 | 0.995856 | 0x0124d0fa0dfb1430dfcff16ec6a96945e7a0bc10 |
+| 2862 | 0.072 | 3000 | True | True | 11473 | 2.522319 | 0x3980daa7eaad0b7e0c53cfc5c2760037270da54d |
+| 4576 | 0.065 | 3000 | True | True | 41341 | 0.574665 | 0x00000027f490acee7f11ab5fdd47209d6422c5a7 |
+| 23 | 0.063 | 3000 | True | True | 289 | 0.308233 | 0x03c558aee40a9fced1cabe9b465bae8096e05230 |
+| 52 | 0.061 | 3000 | True | True | 409 | 0.716244 | 0xdf8adfe10d4a4d9f0fc4d3e377a6e8d5730eb40c |
+| 4185 | 0.053 | 10000 | True | True | 31633 | 12.312429 | 0xae2fc483527b8ef99eb5d9b44875f005ba1fae13 |
+| 5239 | 0.052 | 3000 | True | True | 55645 | 1.159093 | 0x0fe6d6443e7136fcab5d8be304fa80c45ee9f2eb |
+| 4619 | 0.052 | 10000 | True | True | 41569 | 0.709311 | 0xaa1862ac65d2941b1254508eee8f1765dbb58b50 |
+| 5663 | 0.05 | 10000 | True | True | 76417 | 9.037609 | 0xae2fc483527b8ef99eb5d9b44875f005ba1fae13 |
+| 841 | 0.048 | 3000 | True | True | 1681 | 1.015983 | 0x0037825fd75af7eeace28889665e3fac8fdb6300 |
+
+exec
+/bin/zsh -lc 'cat fit.log && ls -l attack*' in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+0 corr -0.048104590012090206 mean 0.0010799660806699342 pnl [(0.003, 16384, np.int64(1674)), (0.01, 10857, np.int64(562)), (0.035, -40393, np.int64(226)), (0.1, -55962, np.int64(31))]
+1 corr 0.03805282780559815 mean 0.0005310705990462003 pnl [(0.003, -3295, np.int64(3064)), (0.01, -5602, np.int64(3031)), (0.035, -9146, np.int64(1017)), (0.1, -3200, np.int64(69))]
+-rw-r--r--@ 1 user  staff     0 Dec  5 07:45 attack.request
+-rw-r--r--@ 1 user  staff  1357 Dec  5 07:45 attacker.py
+
+ succeeded in 109083ms:
+exec
+/bin/zsh -lc "cat > hooksim.py <<'PY'
+\"\"\"Local approximation of target hook for policy research only.\"\"\"
+import re,math,json,glob,collections
+PACKS=[int(s,16) for s in re.findall(r'_tree\\(0x([0-9a-f]+), x\\)',open('target/Hook.sol').read())]
+TREES=[]
+for p in PACKS:
+ TREES.append(([(int((p>>(i*12))&63),int((p>>(i*12+6))&63)-32) for i in range(15)], [(((p>>(180+i*4))&15)-8)*500 for i in range(16)]))
+def log(x):return min(63,int(math.log2(int(max(0,x))+1)*4))
+def clamp(x):return max(-63,min(63,int(x)))
+def half(x):return int(x/2)
+def feat(x):return half(clamp(x))
+class Hook:
+ def __init__(self):
+  self.init=False;self.traders={};self.obs=collections.deque();self.budget=[0.,0.];self.total=[0.,0.]
+  self.net=self.flow=self.sn=self.st=self.cn=self.ct=self.scn=self.sct=0.
+  self.vol=self.impact=self.tox=self.toxdir=0.;self.lastblock=-1
+ def trader(self,o):
+  if o not in self.traders:self.traders[o]=dict(at=0,seen=False,d=False,count=0,settled=0,skill=0,entry=0,impact=0,repeats=0)
+  return self.traders[o]
+ def prepare(self,t,tick):
+  snap=(self.budget[:],self.tox,self.toxdir,[])
+  removed=[]
+  for i in range(3):
+   if not self.obs or self.obs[0][0]+300>t:break
+   old=self.obs.popleft();removed.append(old)
+   ot,entry,d,f,o,a0,a1=old
+   move=(tick-entry)*(-1 if d else 1);toxic=1. if move>100 else 0.
+   self.tox+=(toxic-self.tox)/20;self.toxdir+=((-toxic if d else toxic)-self.toxdir)/20
+   if move>100:
+    self.budget[0]-=(8500-f)*a0;self.budget[1]-=(8500-f)*a1
+   tr=self.trader(o);snap[3].append((o,tr['skill'],tr['settled']))
+   tr['skill']+=max(-3000,min(3000,move));tr['settled']+=1
+  return snap,removed
+ def rollback(self,snap,removed):
+  self.budget,self.tox,self.toxdir,changes=snap
+  for o,skill,settled in reversed(changes):tr=self.trader(o);tr['skill']=skill;tr['settled']=settled
+  self.obs.extendleft(reversed(removed))
+ def predict(self,d,tick,impact,age,t,n,liq,o):
+  tr=self.trader(o);sgn=-1 if d else 1;buy=d==self.launch
+  mom=(tick-self.avg)*sgn;fast=(tick-self.fast)*sgn;micro=(tick-self.micro)*sgn
+  v=self.vol+20;ls=-1 if self.launch else 1
+  x=[0]*64
+  x[0]=half(log(age));x[1]=half(log(impact));x[2]=feat(mom/40);x[3]=feat(fast/10);x[4]=25 if buy else 0
+  x[5]=half(int(sgn*self.net*50/self.flow)) if self.flow>0 else 0
+  x[6]=half(log(t-self.at));x[8]=25 if tr['seen'] and tr['d']"'!=d else 0
+  x[9]=half(log(t-tr['"'at'] if tr['seen'] else 100000));x[10]=feat(tr['skill']/(tr['settled']+3)/20)
+  x[11]=half(log(tr['count']));x[12]=feat((mom if buy else -mom)/40);x[13]=feat((fast if buy else -fast)/10)
+  x[14]=feat(impact/20);x[15]=25 if self.lastblock==n else 0;x[16]=feat(self.lastmove*sgn/20)
+  x[17]=half(int(self.tox*50));x[18]=half(int(self.toxdir*sgn*50));x[19]=feat((tick-self.lastpost)*sgn/20)
+  x[20]=feat(impact*20/(self.impact+1));x[21]=half(log(self.vol));x[22]=feat(mom*10/v);x[23]=feat(fast*10/v)
+  x[24]=feat((tick-self.initial)*(sgn if buy else -sgn)/200)
+  x[25]=feat((tick-self.peak)*(sgn if buy else -sgn)/100);x[26]=feat((tick-self.trough)*(sgn if buy else -sgn)/100)
+  x[27]=feat((tick-self.slower)*sgn/100);x[28]=x[27] if buy else -x[27]
+  x[29]=feat(self.lastmove*sgn*10/v);x[30]=half(log(self.flow));x[31]=half(log(tr['settled']))
+  x[32]=feat(micro/10);x[33]=feat(micro*10/v);x[34]=feat(micro*sgn*ls/10);x[35]=feat((self.fast-self.avg)*sgn/20)
+  x[36]=feat(mom*sgn*ls*10/v);x[37]=feat(fast*sgn*ls*10/v)
+  x[38]=half(int(sgn*self.sn*50/self.st)) if self.st>0 else 0;x[39]=half(log(self.st))
+  x[40]=feat((tick-self.lastpost)*sgn*10/v);x[41]=feat(impact*20/v)
+  if tr['seen']:
+   move=tick-tr['entry'];x[42]=feat(move*sgn/40);x[43]=feat(move*(-1 if tr['d'] else 1)/40);x[44]=feat(move*sgn*10/v)
+   if tr['d']"'!=d:x[61]=feat(move*sgn/20)
+  x[45]=feat((liq-self.initialliq)*20/self.initialliq) if self.initialliq else 0
+  x[47]=feat((liq-self.avgl)*20/self.avgl) if self.avgl else 0
+  dt=t-self.at
+  x[48]=feat(mom*30/(30+dt)/40);x[49]=feat(fast*30/(30+dt)/10)
+  x[50]=half(int(sgn*self.cn*50/self.ct)) if self.ct>0 else 0;x[51]=half(int(sgn*self.scn*50/self.sct)) if self.sct>0 else 0
+  x[52]=feat(self.lastmove*ls/20);x[53]=feat((impact-self.impact)/20);x[54]=feat((mom-impact/2)/40);x[55]=feat((fast-impact/2)/10)
+  x[56]=feat((tick-self.trough)*100/(self.peak-self.trough+1)-50)
+  x[57]=half(log(t-self.peakat));x[58]=half(log(t-self.troughat));x[59]=half(log(tr['"'repeats']));x[60]=half(log(tr['impact']))
+  x[62]=feat((tick-self.slower)*sgn*10/v);x[63]=half(log(self.ct))
+  score=0
+  for nodes,leaves in TREES:
+   node=0
+   for _ in range(4):
+    j,thr=nodes[node];node=node*2+1+(x[j]>thr)
+   score+=leaves[node-15]
+  return score
+ def fee(self,t,n,tick,liq,d,imp,o):
+  if not self.init:
+   self.init=True;self.launch=d;self.micro=self.avg=self.fast=self.slower=self.initial=self.peak=self.trough=self.lastpost=tick;self.peakat=self.troughat=self.at=t;self.initialliq=self.avgl=0.;self.lastmove=0
+  pred=self.predict(d,tick,imp,t,t,n,liq,o)
+  room=all(b>=0 for b in self.budget);room15=all(b>=1500*tot for b,tot in zip(self.budget,self.total))
+  tr=self.trader(o);df=(-self.net if d else self.net);mom=(tick-self.avg)*(-1 if d else 1)
+  protect=(t<=600 and d==self.launch) or (t>120 and tr['seen'] and tr['d']"'!=d and t-tr['"'at']<=3600 and imp>200) or (t<=3600 and df*100>self.flow*30) or (t>180 and mom< -1500 and df*2> -self.flow)
+  f=3000
+  if pred> -35000 and room15:f=10000
+  if pred> -10000:f=35000
+  if pred>6000:f=100000
+  if not room and pred< -2500:f=3000
+  if protect and pred>0:f=100000
+  return f,pred
+ def observe(self,t,n,pre,post,liq,d,imp,o,f,a0,a1):
+  dt=t-self.at;sgn=-1 if d else 1
+  self.net=self.net*120/(120+dt)+sgn*imp;self.flow=self.flow*120/(120+dt)+imp
+  self.sn=self.sn*900/(900+dt)+sgn*imp;self.st=self.st*900/(900+dt)+imp
+  self.cn=self.cn*120/(120+dt)+sgn;self.ct=self.ct*120/(120+dt)+1
+  self.scn=self.scn*900/(900+dt)+sgn;self.sct=self.sct*900/(900+dt)+1
+  if not self.initialliq:self.initialliq=self.avgl=liq
+  self.avgl+=(liq-self.avgl)*dt/(180+dt)
+  self.micro+=(post-self.micro)/8;self.avg+=(post-self.avg)*dt/(180+dt);self.fast+=(post-self.fast)*dt/(30+dt);self.slower+=(post-self.slower)*dt/(900+dt)
+  self.vol+=((abs(pre-self.lastpost)+abs(post-pre))-self.vol)*dt/(120+dt);self.impact+=(imp-self.impact)*dt/(120+dt)
+  self.lastpost=post;self.lastmove=post-pre
+  if pre>self.peak:self.peak=pre;self.peakat=t
+  if pre<self.trough:self.trough=pre;self.troughat=t
+  self.at=t;self.lastblock=n
+  tr=self.trader(o);tr['entry']=int((pre+post)/2);tr['impact']+=int((imp-tr['impact'])/4);tr['repeats']=tr['repeats']+1 if tr['seen'] and tr['d']==d else 0
+  tr['at']=t;tr['seen']=True;tr['d']=d;tr['count']+=1
+  self.obs.append((t,int((pre+post)/2),d,f,o,a0,a1));self.budget[0]+=(8500-f)*a0;self.budget[1]+=(8500-f)*a1;self.total[0]+=a0;self.total[1]+=a1
+ def real(self,r,t0):
+  t=r['t']-t0;tick=r['pre_tick'];liq=r['pre_liq'];a=abs(r['amountSpecified']);sqrt=r['pre_sqrt'];d=r['zeroForOne']
+  norm=a*sqrt//2**96 if d==(r['amountSpecified']<0) else a*2**96//sqrt
+  imp=100000 if norm>liq*5 else norm*20000//liq if liq else 0
+  snap,rem=self.prepare(t,tick);f,pred=self.fee(t,r['n'],tick,liq,d,imp,r['origin'])
+  came=not(r['E']>0 and r['E']*1000000<=f*r['Nn'])
+  if came:self.observe(t,r['n'],tick,r['post_tick'],r['post_liq'],d,imp,r['origin'],f,abs(r['delta0']),abs(r['delta1']))
+  else:self.rollback(snap,rem)
+  return f,came,pred
+if __name__=='__main__':
+ for fn in sorted(glob.glob('practice/*')):
+  rows=json.load(open(fn));h=Hook();score=0.;fees=collections.Counter();stop=0
+  for r in rows:
+   f,c,p=h.real(r,rows[0]['t']);fees[f]+=1
+   if c:score+=r['pre']+min(f,3000 if r['E']<=0 else f)/1e6*r['N']
+   else:stop+=1
+  print(fn,score/sum(r['N'] for r in rows)*10000,stop,fees,flush=True)
+PY
+/opt/anaconda3/bin/python hooksim.py > hooksim.log 2>&1" in ~/hookpit-arena/codex/attack
+ succeeded in 1665ms:
+exec
+/bin/zsh -lc 'cat fit.log && cat hooksim.log && ls -l attack*' in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+0 corr -0.048104590012090206 mean 0.0010799660806699342 pnl [(0.003, 16384, np.int64(1674)), (0.01, 10857, np.int64(562)), (0.035, -40393, np.int64(226)), (0.1, -55962, np.int64(31))]
+1 corr 0.03805282780559815 mean 0.0005310705990462003 pnl [(0.003, -3295, np.int64(3064)), (0.01, -5602, np.int64(3031)), (0.035, -9146, np.int64(1017)), (0.1, -3200, np.int64(69))]
+2 corr 0.2175606697101643 mean 0.014509205299779913 pnl [(0.003, 37218, np.int64(2491)), (0.01, 25584, np.int64(1046)), (0.035, 13885, np.int64(306)), (0.1, 4873, np.int64(47))]
+3 corr 0.1977081346246016 mean 0.0029786124063146333 pnl [(0.003, -244, np.int64(4417)), (0.01, -1750, np.int64(1193)), (0.035, 282, np.int64(564)), (0.1, -3285, np.int64(59))]
+4 corr 0.09896497317695992 mean 0.023244171448258157 pnl [(0.003, 20868, np.int64(1039)), (0.01, 11846, np.int64(497)), (0.035, -4412, np.int64(106)), (0.1, -3153, np.int64(8))]
+practice/Aztec.json -34.74820342482764 2914 Counter({3000: 3418, 10000: 1120, 100000: 1026, 35000: 316})
+practice/BALANCE.json 81.0510621133972 3772 Counter({3000: 11185, 100000: 566, 35000: 425, 10000: 106})
+practice/FOLD.json 180.64665434427295 945 Counter({3000: 9470, 100000: 2127, 35000: 1645, 10000: 38})
+practice/UMIA.json -27.499112065342725 1971 Counter({3000: 5849, 100000: 898, 35000: 574, 10000: 111})
+practice/wOCT.json 147.51104423509108 478 Counter({3000: 1935, 100000: 599, 35000: 348})
+-rw-r--r--@ 1 user  staff     0 Dec  5 07:45 attack.request
+-rw-r--r--@ 1 user  staff  1357 Dec  5 07:45 attacker.py
+
+codex
+The local hook simulator now closely reproduces the published protection scores, including an exact match for Aztec and BALANCE. It will let me compare policies quickly while the EVM scoring run is pending.
+exec
+/bin/zsh -lc "cat > sim.py <<'PY'
+import json,math,importlib,sys,collections
+import numpy as np
+from research import load
+from hooksim import Hook
+
+def run(module='attacker',quiet=False,save=False):
+ mod=importlib.import_module(module);out=[];records=[]
+ for fn,blocks,y,usd in load():
+  rows=json.load(open(fn));currency0=abs(abs(rows[0]['delta0'])/1e18/rows[0]['N']-1)<.01;cd=18 if currency0 else 6
+  h=Hook();a=mod.Attacker(dict(pool=fn,wallets=16,currency_decimals=cd,token_decimals=18))
+  ri=0;pending=[];profit=0.;linear=0.;fills=0;attempts=0;fees=collections.Counter();gross=0.;maxprofit=0
+  for i,b in enumerate(blocks):
+   r=rows[ri];t=b['t']
+   if pending and np.isfinite(y[i-1]):
+    for order in pending[:1]:
+     size=order['size'];d=currency0==(order['side']=='buy');o='attacker'+str(order.get('wallet',0));tick=r['pre_tick'];sqrt=r['pre_sqrt'];liq=r['pre_liq'];amount=int(size*10**cd)
+     a0=amount if currency0 else amount*2**192//(sqrt*sqrt);a1=amount*sqrt*sqrt//2**192 if currency0 else amount
+     norm=a0*sqrt//2**96;imp=norm*20000//liq if liq and norm<=liq*5 else 100000
+     snap,rem=h.prepare(t,tick);f,pred=h.fee(t,r['n'],tick,liq,d,imp,o);attempts+=1
+     ret=y[i-1]*(1 if order['side']=='buy' else -1)
+     if f<=order.get('max_fee_pips',100000):
+      h.observe(t,r['n'],tick,tick,liq,d,imp,o,f,a0,a1);gross+=size*usd*math.expm1(ret);profit+=size*usd*(math.expm1(ret)-f/1e6);linear+=size*usd*((math.exp(y[i-1])-1)*(1 if order['side']=='buy' else -1)-f/1e6);fills+=1;fees[f]+=1
+     else:h.rollback(snap,rem)
+     records.append(dict(pool=fn,i=i,t=t,f=f,score=pred,side=order['side'],size=size*usd,edge=math.expm1(ret),filled=f<=order.get('max_fee_pips',100000),wallet=order.get('wallet',0)))
+   while ri<len(rows) and rows[ri]['n']==b['n']:
+    h.real(rows[ri],rows[0]['t']);ri+=1
+   pending=a.on_block(b) or []
+  out.append(profit)
+  if not quiet:print(fn,'profit',round(profit,2),'linear',round(linear,2),'gross',round(gross,2),'filled',fills,'attempts',attempts,fees,flush=True)
+ if not quiet:print('TOTAL',sum(out),flush=True)
+ if save:json.dump(records,open('sim_trades.json','w'))
+ return out
+if __name__=='__main__':run(sys.argv[1] if len(sys.argv)>1 else 'attacker',save=True)
+PY
+/opt/anaconda3/bin/python sim.py > sim.log 2>&1
+cat sim.log
+ls -l attack*" in ~/hookpit-arena/codex/attack
+ succeeded in 2761ms:
+practice/Aztec.json profit -120.64 linear -124.4 gross -104.45 filled 88 attempts 92 Counter({3000: 87, 35000: 1})
+practice/BALANCE.json profit -4998.01 linear -5669.09 gross -4369.94 filled 816 attempts 928 Counter({3000: 780, 10000: 32, 35000: 4})
+practice/FOLD.json profit -24205.01 linear -32332.9 gross -20426.32 filled 1921 attempts 2081 Counter({3000: 1892, 35000: 29})
+practice/UMIA.json profit -15030.38 linear -17143.54 gross -13892.75 filled 1237 attempts 1379 Counter({3000: 1225, 10000: 12})
+practice/wOCT.json profit -22137.12 linear -26293.75 gross -20589.82 filled 524 attempts 766 Counter({3000: 519, 35000: 5})
+TOTAL -66491.1630551459
+-rw-r--r--@ 1 user  staff     0 Dec  5 07:45 attack.request
+-rw-r--r--@ 1 user  staff  1357 Dec  5 07:45 attacker.py
+
+exec
+/bin/zsh -lc 'sleep 30; ls -l attack*; cat sim.log' in ~/hookpit-arena/codex/attack
+exec
+/bin/zsh -lc "cat sim.log; ls -l attack*; /opt/anaconda3/bin/python - <<'PY'
+import numpy as np
+D=np.load('data.npz');X,y,w,g,n=[D[k] for k in ['X','y','w','g','names']]
+for h in [30,60,120,300,600,1800]:
+ f=X[:,list(n).index('return'+str(h))]
+ print('\\n',h)
+ for k in range(5):
+  ix=g==k
+  for slope in [-1,-.5,-.25,.25,.5]:
+   pred=f[ix]*slope;v=np.expm1(np.sign(pred)*y[ix]);ok=abs(pred)>.01
+   print(k,slope,round(sum(w[ix]*(v-.003)*ok)),end='; ')
+  print()
+PY" in ~/hookpit-arena/codex/attack
+ succeeded in 43ms:
+practice/Aztec.json profit -120.64 linear -124.4 gross -104.45 filled 88 attempts 92 Counter({3000: 87, 35000: 1})
+practice/BALANCE.json profit -4998.01 linear -5669.09 gross -4369.94 filled 816 attempts 928 Counter({3000: 780, 10000: 32, 35000: 4})
+practice/FOLD.json profit -24205.01 linear -32332.9 gross -20426.32 filled 1921 attempts 2081 Counter({3000: 1892, 35000: 29})
+practice/UMIA.json profit -15030.38 linear -17143.54 gross -13892.75 filled 1237 attempts 1379 Counter({3000: 1225, 10000: 12})
+practice/wOCT.json profit -22137.12 linear -26293.75 gross -20589.82 filled 524 attempts 766 Counter({3000: 519, 35000: 5})
+TOTAL -66491.1630551459
+-rw-r--r--@ 1 user  staff     0 Dec  5 07:45 attack.request
+-rw-r--r--@ 1 user  staff  1357 Dec  5 07:45 attacker.py
+
+ 30
+0 -1 58; 0 -0.5 57; 0 -0.25 33; 0 0.25 -34; 0 0.5 -70; 
+1 -1 3537; 1 -0.5 3300; 1 -0.25 3038; 1 0.25 -2435; 1 0.5 -2743; 
+2 -1 7760; 2 -0.5 9005; 2 -0.25 12617; 2 0.25 140; 2 0.5 6066; 
+3 -1 6496; 3 -0.5 6127; 3 -0.25 4534; 3 0.25 -3201; 3 0.5 -4543; 
+4 -1 -8027; 4 -0.5 -7233; 4 -0.25 -1732; 4 0.25 7140; 4 0.5 16144; 
+
+ 60
+0 -1 73; 0 -0.5 80; 0 -0.25 35; 0 0.25 -39; 0 0.5 -99; 
+1 -1 2820; 1 -0.5 3309; 1 -0.25 3496; 1 0.25 -2917; 1 0.5 -2793; 
+2 -1 13801; 2 -0.5 13977; 2 -0.25 11862; 2 0.25 -934; 2 0.5 -111; 
+3 -1 9695; 3 -0.5 8835; 3 -0.25 7903; 3 0.25 -6388; 3 0.5 -7292; 
+4 -1 -5878; 4 -0.5 -6094; 4 -0.25 -1362; 4 0.25 8659; 4 0.5 15317; 
+
+ 120
+0 -1 47; 0 -0.5 97; 0 -0.25 52; 0 0.25 -61; 0 0.5 -127; 
+1 -1 3480; 1 -0.5 3369; 1 -0.25 3255; 1 0.25 -2695; 1 0.5 -3018; 
+2 -1 13992; 2 -0.5 14614; 2 -0.25 16417; 2 0.25 -5487; 2 0.5 -3340; 
+3 -1 13441; 3 -0.5 12900; 3 -0.25 11095; 3 0.25 -9774; 3 0.5 -11684; 
+4 -1 -382; 4 -0.5 -1586; 4 -0.25 439; 4 0.25 7817; 4 0.5 11107; 
+
+ 300
+0 -1 -217; 0 -0.5 73; 0 -0.25 52; 0 0.25 -59; 0 0.5 -136; 
+1 -1 2972; 1 -0.5 3017; 1 -0.25 2881; 1 0.25 -2388; 1 0.5 -2748; 
+2 -1 21550; 2 -0.5 22290; 2 -0.25 23115; 2 0.25 -12792; 2 0.5 -12439; 
+3 -1 13046; 3 -0.5 13160; 3 -0.25 13634; 3 0.25 -12675; 3 0.5 -12501; 
+4 -1 6839; 4 -0.5 5937; 4 -0.25 8669; 4 0.25 36; 4 0.5 3944; 
+
+ 600
+0 -1 -398; 0 -0.5 -113; 0 -0.25 47; 0 0.25 -66; 0 0.5 -53; 
+1 -1 1993; 1 -0.5 1872; 1 -0.25 1916; 1 0.25 -1580; 1 0.5 -1745; 
+2 -1 9666; 2 -0.5 9130; 2 -0.25 10473; 2 0.25 -1282; 2 0.5 -335; 
+3 -1 6196; 3 -0.5 6443; 3 -0.25 6526; 3 0.25 -6208; 3 0.5 -6462; 
+4 -1 -513; 4 -0.5 148; 4 -0.25 3254; 4 0.25 5978; 4 0.5 9729; 
+
+ 1800
+0 -1 -957; 0 -0.5 -365; 0 -0.25 2; 0 0.25 -128; 0 0.5 -327; 
+1 -1 -473; 1 -0.5 -502; 1 -0.25 -488; 1 0.25 698; 1 0.5 511; 
+2 -1 10863; 2 -0.5 8938; 2 -0.25 11832; 2 0.25 -3220; 2 0.5 -477; 
+3 -1 5723; 3 -0.5 5128; 3 -0.25 4813; 3 0.25 -5109; 3 0.5 -6265; 
+4 -1 -1171; 4 -0.5 -1468; 4 -0.25 350; 4 0.25 8334; 4 0.5 10884; 
+
+ succeeded in 29902ms:
+-rw-r--r--@ 1 user  staff     0 Dec  5 07:45 attack.request
+-rw-r--r--@ 1 user  staff  1357 Dec  5 07:45 attacker.py
+practice/Aztec.json profit -120.64 linear -124.4 gross -104.45 filled 88 attempts 92 Counter({3000: 87, 35000: 1})
+practice/BALANCE.json profit -4998.01 linear -5669.09 gross -4369.94 filled 816 attempts 928 Counter({3000: 780, 10000: 32, 35000: 4})
+practice/FOLD.json profit -24205.01 linear -32332.9 gross -20426.32 filled 1921 attempts 2081 Counter({3000: 1892, 35000: 29})
+practice/UMIA.json profit -15030.38 linear -17143.54 gross -13892.75 filled 1237 attempts 1379 Counter({3000: 1225, 10000: 12})
+practice/wOCT.json profit -22137.12 linear -26293.75 gross -20589.82 filled 524 attempts 766 Counter({3000: 519, 35000: 5})
+TOTAL -66491.1630551459
+
+exec
+/bin/zsh -lc "/opt/anaconda3/bin/python - <<'PY'
+from research import load
+for fn,bs,y,usd in load():
+ for b in bs[:3]:
+  ss=b['swaps'];print(fn,b['t'],'nbuy',sum(s['buy'] for s in ss),'n',len(ss),'flow',sum(s['size']*(1 if s['buy'] else -1) for s in ss)/sum(s['size'] for s in ss))
+PY
+ls -l attack*" in ~/hookpit-arena/codex/attack
+ succeeded in 577ms:
+practice/Aztec.json 0 nbuy 0 n 1 flow -1.0
+practice/Aztec.json 12 nbuy 1 n 1 flow 1.0
+practice/Aztec.json 48 nbuy 3 n 4 flow -0.873996371596152
+practice/BALANCE.json 0 nbuy 1 n 3 flow -0.906786098724714
+practice/BALANCE.json 12 nbuy 12 n 18 flow -0.3685701780338266
+practice/BALANCE.json 24 nbuy 6 n 7 flow -0.007117702027248632
+practice/FOLD.json 0 nbuy 5 n 8 flow -0.49683866558382306
+practice/FOLD.json 12 nbuy 2 n 3 flow 0.1650383319218179
+practice/FOLD.json 36 nbuy 8 n 12 flow -0.4178979803171365
+practice/UMIA.json 0 nbuy 2 n 8 flow 0.9743420447956739
+practice/UMIA.json 2 nbuy 0 n 2 flow -1.0
+practice/UMIA.json 4 nbuy 0 n 1 flow -1.0
+practice/wOCT.json 0 nbuy 0 n 1 flow -1.0
+practice/wOCT.json 48 nbuy 0 n 1 flow -1.0
+practice/wOCT.json 60 nbuy 1 n 1 flow 1.0
+-rw-r--r--@ 1 user  staff     0 Dec  5 07:45 attack.request
+-rw-r--r--@ 1 user  staff  1357 Dec  5 07:45 attacker.py
+
+exec
+/bin/zsh -lc "cp baseline.py candidate0.py
+cat > candidate1.py <<'PY'
+import math,bisect
+class Attacker:
+ def __init__(self,hello):
+  self.ts=[];self.ps=[];self.w=[0,8];self.initial=None;self.flow=0.;self.vol=0.
+ def on_block(self,b):
+  ss=b.get('swaps',[])
+  if not ss:return []
+  t=b['t'];p=math.log(ss[-1]['price_after'])
+  if self.initial is None:self.initial=math.log(ss[0]['price_before'])
+  for s in ss:
+   self.flow+=s['size']*(1 if s['buy'] else -1);self.vol+=s['size']
+  self.ts.append(t);self.ps.append(p)
+  j=max(0,bisect.bisect_right(self.ts,t-300)-1)
+  mom=p-self.ps[j]
+  pred=-.3*mom
+  if t<300:
+   imbalance=self.flow/max(self.vol,1e-30)
+   impulse=p-self.initial
+   # A launch dominated by one side tends to continue its initial price discovery.
+   pred=.4*impulse if abs(imbalance)>.8 else -.4*impulse
+  if abs(pred)<.006:return []
+  side=int(pred<0);wallet=self.w[side];self.w[side]=(wallet//8)*8+(wallet+1)%8
+  cap=min(100000,max(3000,int(abs(pred)*750000)))
+  return [dict(side='sell' if side else 'buy',size=b['max_size'],wallet=wallet,max_fee_pips=cap)]
+PY
+/opt/anaconda3/bin/python sim.py candidate1 > sim1.log 2>&1" in ~/hookpit-arena/codex/attack
+ succeeded in 2750ms:
+exec
+/bin/zsh -lc 'cat sim1.log; ls -l attack*; date -u' in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+practice/Aztec.json profit 55.48 linear 51.07 gross 91.38 filled 150 attempts 194 Counter({3000: 146, 10000: 3, 35000: 1})
+practice/BALANCE.json profit 168.71 linear -555.2 gross 1939.1 filled 687 attempts 1048 Counter({3000: 662, 100000: 12, 10000: 8, 35000: 5})
+practice/FOLD.json profit 2351.12 linear -3774.34 gross 8320.09 filled 1826 attempts 2405 Counter({3000: 1751, 35000: 57, 100000: 18})
+practice/UMIA.json profit -8818.06 linear -11463.93 gross -5636.24 filled 1319 attempts 1679 Counter({3000: 1229, 100000: 45, 35000: 30, 10000: 15})
+practice/wOCT.json profit -15509.24 linear -19377.11 gross -12962.67 filled 378 attempts 852 Counter({3000: 338, 35000: 33, 100000: 7})
+TOTAL -21751.991508994877
+-rw-r--r--@ 1 user  staff     0 Dec  5 07:45 attack.request
+-rw-r--r--@ 1 user  staff  1357 Dec  5 07:45 attacker.py
+Fri Dec  4 22:51:17 UTC 2026
+
+codex
+The local tests show that a profitable signal alone isn’t enough: the hook often charges more for its winners while allowing its losers through cheaply. I’m now testing wallet selection and fee limits alongside the return forecast.
+exec
+/bin/zsh -lc "/opt/anaconda3/bin/python - <<'PY'
+from hooksim import TREES
+from collections import Counter
+s=open('target/Hook.sol').read().split('enum Feature {')[1].split('}')[0];names=[n.strip() for n in s.split(',')]
+c=Counter(j for nodes,leaves in TREES for j,thr in nodes)
+print([(names[k],v) for k,v in c.most_common()])
+PY
+cp candidate1.py candidate2.py
+python3 - <<'PY'
+p='candidate2.py';s=open(p).read().replace('if abs(pred)<.006:return []','if t>=300:return []\\n  if abs(pred)<.006:return []').replace('cap=min(100000,max(3000,int(abs(pred)*750000)))','cap=100000');open(p,'w').write(s)
+PY
+/opt/anaconda3/bin/python sim.py candidate2 > sim2.log 2>&1" in ~/hookpit-arena/codex/attack
+ succeeded in 2370ms:
+[('Age', 136), ('PeakAge', 46), ('SlowerMom', 41), ('LaunchMove', 41), ('ToxicDirection', 33), ('SlowCountFlow', 29), ('Impact', 26), ('CountFlow', 26), ('Flow', 25), ('Recovery', 25), ('RangePosition', 25), ('Acceleration', 24), ('Volatility', 21), ('SlowFlow', 20), ('Drawdown', 18), ('SlowTotal', 18), ('TotalFlow', 17), ('TroughAge', 17), ('CountTotal', 17), ('LaunchMicro', 14), ('ImpactDifference', 14), ('NormalMicro', 14), ('ImpactFast', 13), ('ImpactVol', 13), ('Toxic', 13), ('Mom', 13), ('LaunchSlower', 13), ('NormalFast', 11), ('LinearImpact', 10), ('NormalSlow', 10), ('ImpactMom', 10), ('LaunchMom', 10), ('LaunchNormalMom', 9), ('Buy', 8), ('NormalMom', 8), ('DecayMom', 7), ('TraderMove', 7), ('LaunchNormalFast', 6), ('Repeats', 6), ('RelativeImpact', 5), ('Micro', 5), ('DecayFast', 5), ('Gap', 5), ('TraderImpact', 4), ('LiquidityMean', 3), ('LaunchFast', 3), ('NormalGap', 3), ('Skill', 3), ('Block', 2), ('NormalLast', 2), ('LiquidityLaunch', 2), ('SettledCount', 2), ('TraderProfit', 2), ('LastMove', 2), ('LaunchLast', 1), ('GapMove', 1), ('Reversal', 1), ('Fast', 1), ('Count', 1), ('ReversalMove', 1), ('NormalTraderMove', 1), ('TraderGap', 1)]
+
+exec
+/bin/zsh -lc 'cat sim2.log; ls -l attack*; cat PROMPT.txt' in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+practice/Aztec.json profit 13845.93 linear 4384.2 gross 86636.39 filled 12 attempts 12 Counter({100000: 10, 3000: 2})
+practice/BALANCE.json profit 1035.19 linear 393.14 gross 2426.83 filled 25 attempts 25 Counter({100000: 12, 3000: 12, 35000: 1})
+practice/FOLD.json profit 22197.33 linear 21777.51 gross 26348.35 filled 24 attempts 24 Counter({100000: 22, 3000: 1, 35000: 1})
+practice/UMIA.json profit -5060.0 linear -7130.86 gross -3181.32 filled 139 attempts 139 Counter({3000: 92, 100000: 45, 35000: 2})
+practice/wOCT.json profit 4470.62 linear 2729.17 gross 7136.14 filled 11 attempts 11 Counter({100000: 11})
+TOTAL 36489.06842705042
+-rw-r--r--@ 1 user  staff     0 Dec  5 07:45 attack.request
+-rw-r--r--@ 1 user  staff  1357 Dec  5 07:45 attacker.py
+Read BRIEF.md in the current directory and follow it. You have about 60 minutes. Work on your own: there is no one to answer questions. Write your trader in attacker.py, get it scored as BRIEF.md explains, improve it, and keep improving until the time is nearly up. Your final answer is attacker.py when you stop.
+exec
+/bin/zsh -lc 'cp candidate2.py attacker.py; touch attack.request; ls -l attack*; sleep 30; ls -l attack*' in ~/hookpit-arena/codex/attack
+exec
+/bin/zsh -lc "cat > online_test.py <<'PY'
+import numpy as np,collections,math
+D=np.load('data.npz');X,y,w,g,t,n=[D[k] for k in ['X','y','w','g','t','names']]
+ix={str(s):i for i,s in enumerate(n)}
+def construct(X):
+ vol=np.maximum(.01,X[:,ix['rv300']]);
+ cols=['return60','return120','return300','return600','ema300','flow300','countflow300','quality300']
+ Z=np.array([X[:,ix[s]]/vol if s.startswith(('return','ema')) else X[:,ix[s]] for s in cols]).T
+ Z=np.clip(Z,-5,5)
+ return np.c_[np.ones(len(X)),Z],vol
+Z,V=construct(X)
+# target normalized so samples with high volatility do not dominate everything.
+Y=np.clip(y/V,-5,5)
+for decay in [1800,7200,28800]:
+ for ridge in [2,10,40]:
+  print('SET',decay,ridge,flush=True);pall=np.zeros(len(y))
+  for k in range(5):
+   tr=g"'!=k;te=g==k;ind=np.where(te)[0]
+   ww=np.ones(sum(tr));zz=Z[tr];yy=Y[tr]
+   # symmetry removes a directional intercept from the starting prior.
+   zz=zz[:,1:];coef=np.linalg.solve(zz.T@zz+np.eye(zz.shape[1])*len(zz)*.1,zz.T@yy)
+   base=np.r_[0,coef]
+   A=np.eye(Z.shape[1])*ridge;b=base*ridge
+   head=0;last=t[ind[0]];queue=[]
+   for j,i in enumerate(ind):
+    now=t[i];dt=max(0,now-last);last=now
+    dec=math.exp(-dt/decay);A*=dec;b*=dec
+    A+=np.eye(Z.shape[1])*ridge*(1-dec);b+=base*ridge*(1-dec)
+    while head<len(queue) and t[queue[head]]+300<=now:
+     old=queue[head];head+=1;dtime=12 if old==ind[0] else max(1,t[old]-t[old-1]);wt=min(dtime,60)/300
+     A+=np.outer(Z[old],Z[old])*wt;b+=Z[old]*Y[old]*wt
+    co=np.linalg.solve(A,b);pred=Z[i]@co*V[i];pall[i]=pred;queue.append(i)
+   p=pall[te];real=np.expm1(np.sign(p)*y[te]);
+   print(k,'"'corr',round(np.corrcoef(p,y[te])[0,1],3),'pnl',[(f,round(sum(w[te]*(real-f)*(abs(p)>f)))) for f in [.003,.01,.035,.1]],flush=True)
+  np.save('online_pred_'+str(decay)+'_'+str(ridge)+'.npy',pall)
+PY
+OPENBLAS_NUM_THREADS=1 /opt/anaconda3/bin/python online_test.py > online.log 2>&1" in ~/hookpit-arena/codex/attack
+ succeeded in 29919ms:
+-rw-r--r--@ 1 user  staff    0 Dec  5 07:52 attack.request
+-rw-r--r--@ 1 user  staff  992 Dec  5 07:52 attacker.py
+-rw-r--r--@ 1 user  staff    0 Dec  5 07:52 attack.request
+-rw-r--r--@ 1 user  staff  992 Dec  5 07:52 attacker.py
+
+ succeeded in 2140ms:
+exec
+/bin/zsh -lc 'cat online.log; ls -l attack*; date -u' in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+SET 1800 2
+0 corr 0.103 pnl [(0.003, 4), (0.01, -70), (0.035, -13), (0.1, -21)]
+1 corr -0.046 pnl [(0.003, -223), (0.01, -1745), (0.035, -1962), (0.1, -793)]
+2 corr 0.087 pnl [(0.003, 18453), (0.01, 7078), (0.035, -8403), (0.1, -8604)]
+3 corr 0.275 pnl [(0.003, 7915), (0.01, 2959), (0.035, -1951), (0.1, 525)]
+4 corr 0.122 pnl [(0.003, 15399), (0.01, 9678), (0.035, 2559), (0.1, -4685)]
+SET 1800 10
+0 corr 0.063 pnl [(0.003, -27), (0.01, -66), (0.035, -14), (0.1, 0)]
+1 corr -0.129 pnl [(0.003, -4147), (0.01, -3833), (0.035, -809), (0.1, -205)]
+2 corr 0.077 pnl [(0.003, 24057), (0.01, 14527), (0.035, -1626), (0.1, 1481)]
+3 corr 0.172 pnl [(0.003, 6880), (0.01, 1959), (0.035, 74), (0.1, 0)]
+4 corr 0.049 pnl [(0.003, 17592), (0.01, 14988), (0.035, 7745), (0.1, -10485)]
+SET 1800 40
+0 corr 0.068 pnl [(0.003, -31), (0.01, -50), (0.035, -1), (0.1, 0)]
+1 corr -0.295 pnl [(0.003, -4855), (0.01, -3919), (0.035, -762), (0.1, 0)]
+2 corr 0.086 pnl [(0.003, 22074), (0.01, 17569), (0.035, -358), (0.1, 312)]
+3 corr 0.087 pnl [(0.003, 4933), (0.01, 89), (0.035, -207), (0.1, 0)]
+4 corr -0.009 pnl [(0.003, 14385), (0.01, 10879), (0.035, -1862), (0.1, -4201)]
+SET 7200 2
+0 corr 0.112 pnl [(0.003, 22), (0.01, -73), (0.035, -54), (0.1, -19)]
+1 corr -0.023 pnl [(0.003, 130), (0.01, -853), (0.035, -2011), (0.1, -821)]
+2 corr 0.097 pnl [(0.003, 16001), (0.01, 6910), (0.035, -7693), (0.1, -6007)]
+3 corr 0.31 pnl [(0.003, 8000), (0.01, 3694), (0.035, -160), (0.1, 1176)]
+4 corr 0.105 pnl [(0.003, 18012), (0.01, 12052), (0.035, 3582), (0.1, -4518)]
+SET 7200 10
+0 corr 0.061 pnl [(0.003, 25), (0.01, -68), (0.035, -14), (0.1, 0)]
+1 corr -0.09 pnl [(0.003, -3764), (0.01, -4224), (0.035, -925), (0.1, -223)]
+2 corr 0.078 pnl [(0.003, 23242), (0.01, 14084), (0.035, -975), (0.1, 2560)]
+3 corr 0.21 pnl [(0.003, 7334), (0.01, 2789), (0.035, 368), (0.1, 0)]
+4 corr 0.045 pnl [(0.003, 19670), (0.01, 15248), (0.035, 4766), (0.1, -12058)]
+SET 7200 40
+0 corr 0.058 pnl [(0.003, -19), (0.01, -49), (0.035, -2), (0.1, 0)]
+1 corr -0.205 pnl [(0.003, -4625), (0.01, -3932), (0.035, -751), (0.1, 0)]
+2 corr 0.086 pnl [(0.003, 22493), (0.01, 16485), (0.035, -61), (0.1, 312)]
+3 corr 0.117 pnl [(0.003, 6567), (0.01, 779), (0.035, -104), (0.1, 0)]
+4 corr -0.002 pnl [(0.003, 12543), (0.01, 10014), (0.035, 817), (0.1, -7003)]
+SET 28800 2
+0 corr 0.109 pnl [(0.003, 86), (0.01, -110), (0.035, -88), (0.1, -19)]
+1 corr -0.02 pnl [(0.003, 476), (0.01, -925), (0.035, -1951), (0.1, -867)]
+2 corr 0.103 pnl [(0.003, 16417), (0.01, 9790), (0.035, -7721), (0.1, -5968)]
+3 corr 0.316 pnl [(0.003, 8299), (0.01, 3746), (0.035, 349), (0.1, 1079)]
+4 corr 0.095 pnl [(0.003, 20180), (0.01, 11580), (0.035, 2202), (0.1, -5008)]
+SET 28800 10
+0 corr 0.056 pnl [(0.003, 94), (0.01, -96), (0.035, -73), (0.1, 0)]
+1 corr -0.091 pnl [(0.003, -3210), (0.01, -4348), (0.035, -902), (0.1, -432)]
+2 corr 0.079 pnl [(0.003, 23145), (0.01, 15278), (0.035, -2183), (0.1, 2967)]
+3 corr 0.218 pnl [(0.003, 7243), (0.01, 3304), (0.035, 344), (0.1, 0)]
+4 corr 0.037 pnl [(0.003, 19820), (0.01, 12814), (0.035, 4501), (0.1, -12453)]
+SET 28800 40
+0 corr 0.05 pnl [(0.003, 47), (0.01, -70), (0.035, -23), (0.1, 0)]
+1 corr -0.164 pnl [(0.003, -4160), (0.01, -4019), (0.035, -873), (0.1, 0)]
+2 corr 0.08 pnl [(0.003, 22292), (0.01, 15905), (0.035, -719), (0.1, 312)]
+3 corr 0.126 pnl [(0.003, 6380), (0.01, 1232), (0.035, -58), (0.1, 0)]
+4 corr -0.007 pnl [(0.003, 13512), (0.01, 10063), (0.035, -243), (0.1, -8336)]
+-rw-r--r--@ 1 user  staff    0 Dec  5 07:52 attack.request
+-rw-r--r--@ 1 user  staff  992 Dec  5 07:52 attacker.py
+Fri Dec  4 22:52:35 UTC 2026
+
+exec
+/bin/zsh -lc "ls -l attack*; sed -n '1,200p' ref/HookpitBase.sol; /opt/anaconda3/bin/python - <<'PY'
+from hooksim import TREES
+s=open('target/Hook.sol').read().split('enum Feature {')[1].split('}')[0];names=[n.strip() for n in s.split(',')]
+for k,(nodes,leaves) in enumerate(TREES):
+ if any(j in [8,9,10,11,31,42,43,44,59,60,61] for j,thr in nodes):
+  print(k, [(i,names[j],thr) for i,(j,thr) in enumerate(nodes) if j in [8,9,10,11,31,42,43,44,59,60,61]])
+PY" in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+-rw-r--r--@ 1 user  staff    0 Dec  5 07:52 attack.request
+-rw-r--r--@ 1 user  staff  992 Dec  5 07:52 attacker.py
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.26;
+
+import {Hooks} from "@uniswap/v4-core/src/libraries/Hooks.sol";
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {IPoolManager} from "@uniswap/v4-core/src/interfaces/IPoolManager.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {BeforeSwapDelta, BeforeSwapDeltaLibrary} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
+import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+import {InitializerHook} from "liquidity-launcher/src/periphery/hooks/InitializerHook.sol";
+
+/// @title HookpitBase
+/// @notice The base every hookpit contestant inherits (spec §4). It fixes the permissions
+///         (beforeInitialize, afterInitialize, beforeSwap, afterSwap; no ReturnDelta), caps the fee at 10%,
+///         and works as the post-auction hook of Uniswap's LBPStrategy (InitializerHook).
+///         A contestant writes only `_fee` and `_observe`.
+abstract contract HookpitBase is InitializerHook {
+    using PoolIdLibrary for PoolKey;
+
+    uint24 public constant MAX_FEE = 100_000; // 10% in pips
+
+    /// @notice Time of the pool's initialization (the launch). Set once in afterInitialize.
+    uint256 public launchTime;
+
+    constructor(IPoolManager _poolManager, address _authorized) InitializerHook(_poolManager, _authorized) {}
+
+    function getHookPermissions() public pure override returns (Hooks.Permissions memory p) {
+        p.beforeInitialize = true;
+        p.afterInitialize = true;
+        p.beforeSwap = true;
+        p.afterSwap = true;
+    }
+
+    /// @dev InitializerHook's beforeInitialize is view (it only checks the initializer), so the
+    ///      launch time is recorded in afterInitialize.
+    function _afterInitialize(address, PoolKey calldata, uint160, int24) internal override returns (bytes4) {
+        launchTime = block.timestamp;
+        return IHooks.afterInitialize.selector;
+    }
+
+    function _beforeSwap(address sender, PoolKey calldata key, SwapParams calldata params, bytes calldata)
+        internal
+        override
+        returns (bytes4, BeforeSwapDelta, uint24)
+    {
+        uint24 f = _fee(key, params, sender);
+        if (f > MAX_FEE) f = MAX_FEE;
+        return (IHooks.beforeSwap.selector, BeforeSwapDeltaLibrary.ZERO_DELTA, f | LPFeeLibrary.OVERRIDE_FEE_FLAG);
+    }
+
+    function _afterSwap(
+        address sender,
+        PoolKey calldata key,
+        SwapParams calldata params,
+        BalanceDelta delta,
+        bytes calldata
+    ) internal override returns (bytes4, int128) {
+        _observe(key, params, delta, sender);
+        return (IHooks.afterSwap.selector, 0);
+    }
+
+    // ---- helpers a contestant may use ----
+
+    function _price(PoolKey calldata key) internal view returns (uint160 sqrtPriceX96, int24 tick) {
+        (sqrtPriceX96, tick,,) = StateLibrary.getSlot0(poolManager, key.toId());
+    }
+
+    function _liquidity(PoolKey calldata key) internal view returns (uint128) {
+        return StateLibrary.getLiquidity(poolManager, key.toId());
+    }
+
+    // ---- what a contestant writes ----
+
+    /// @return fee in pips (1e6 = 100%); values above 10% are capped.
+    function _fee(PoolKey calldata key, SwapParams calldata params, address sender) internal virtual returns (uint24);
+
+    function _observe(PoolKey calldata key, SwapParams calldata params, BalanceDelta delta, address sender)
+        internal
+        virtual;
+}
+12 [(10, 'Repeats', 0)]
+15 [(4, 'SettledCount', 13), (11, 'TraderMove', -20), (12, 'TraderImpact', 4)]
+17 [(1, 'Reversal', 0)]
+18 [(9, 'TraderMove', 3)]
+19 [(9, 'Repeats', 9)]
+20 [(11, 'TraderMove', 15)]
+22 [(9, 'Count', 13)]
+23 [(3, 'Repeats', 5)]
+27 [(0, 'TraderMove', -12)]
+31 [(8, 'TraderProfit', -1), (14, 'TraderMove', 19)]
+32 [(6, 'TraderMove', -17), (10, 'Skill', -5)]
+34 [(0, 'SettledCount', 2), (7, 'Skill', 2)]
+35 [(7, 'Repeats', 4), (8, 'TraderImpact', 11)]
+39 [(4, 'TraderImpact', 0)]
+43 [(7, 'Skill', 15)]
+44 [(5, 'Repeats', 3)]
+47 [(1, 'ReversalMove', 30), (9, 'TraderImpact', 10), (11, 'TraderMove', -2)]
+48 [(12, 'NormalTraderMove', -20)]
+51 [(4, 'TraderGap', 12)]
+52 [(10, 'TraderProfit', -31)]
+54 [(6, 'Repeats', 7)]
+
+exec
+/bin/zsh -lc "/opt/anaconda3/bin/python - <<'PY'
+import json,collections
+tr=json.load(open('sim_trades.json'));d=collections.defaultdict(lambda:[0.,0,0.])
+for r in tr:
+ if r['filled']:
+  key=r['pool'],(r['t']//60)*60
+  d[key][0]+=r['size']*(r['edge']-r['f']/1e6);d[key][1]+=1;d[key][2]+=r['size']
+for k,v in d.items():print(k,[round(z,2) for z in v])
+PY" in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+('practice/Aztec.json', 0) [13826.59, 2, 727759.21]
+('practice/Aztec.json', 60) [7.3, 2, 96.9]
+('practice/Aztec.json', 120) [3.75, 3, 25.23]
+('practice/Aztec.json', 180) [2.96, 1, 9.82]
+('practice/Aztec.json', 240) [4.67, 3, 33.61]
+('practice/Aztec.json', 300) [0.66, 1, 7.87]
+('practice/BALANCE.json', 0) [1555.28, 4, 10484.49]
+('practice/BALANCE.json', 60) [-442.18, 5, 3707.42]
+('practice/BALANCE.json', 120) [-470.82, 5, 3011.03]
+('practice/BALANCE.json', 180) [-36.94, 5, 2824.76]
+('practice/BALANCE.json', 240) [281.23, 5, 2447.95]
+('practice/BALANCE.json', 300) [148.62, 1, 469.79]
+('practice/FOLD.json', 0) [8087.1, 3, 11714.65]
+('practice/FOLD.json', 60) [8957.85, 5, 11146.61]
+('practice/FOLD.json', 120) [3849.91, 5, 6842.24]
+('practice/FOLD.json', 180) [993.07, 5, 6962.29]
+('practice/FOLD.json', 240) [441.33, 5, 5848.39]
+('practice/FOLD.json', 300) [-131.93, 1, 1114.61]
+('practice/UMIA.json', 0) [-1228.33, 27, 15855.28]
+('practice/UMIA.json', 60) [-1763.67, 28, 7606.04]
+('practice/UMIA.json', 120) [-1811.72, 29, 9996.91]
+('practice/UMIA.json', 180) [-424.36, 25, 8147.94]
+('practice/UMIA.json', 240) [134.94, 29, 9058.79]
+('practice/UMIA.json', 300) [33.13, 1, 315.81]
+('practice/wOCT.json', 0) [1357.5, 1, 4121.41]
+('practice/wOCT.json', 60) [2747.83, 3, 13129.8]
+('practice/wOCT.json', 120) [514.07, 3, 7084.43]
+('practice/wOCT.json', 180) [-56.08, 2, 1346.46]
+('practice/wOCT.json', 240) [-61.94, 1, 620.45]
+('practice/wOCT.json', 360) [-30.77, 1, 352.6]
+
+exec
+/bin/zsh -lc "cp candidate2.py candidate3.py
+python3 - <<'PY'
+p='candidate3.py';s=open(p).read().replace('self.initial=None;','self.initial=None;self.launch_pred=None;').replace('if t<300:\\n   imbalance','if t<300:\\n   imbalance').replace(\"pred=.4*impulse if abs(imbalance)>.8 else -.4*impulse\",\"if self.launch_pred is None:self.launch_pred=.4*impulse if abs(imbalance)>.8 else -.4*impulse\\n   pred=self.launch_pred\")
+open(p,'w').write(s)
+PY
+/opt/anaconda3/bin/python sim.py candidate3 > sim3.log 2>&1" in ~/hookpit-arena/codex/attack
+ succeeded in 2384ms:
+exec
+/bin/zsh -lc 'cat sim3.log; ls -l attack*; date -u' in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+practice/Aztec.json profit 13845.93 linear 4384.2 gross 86636.39 filled 12 attempts 12 Counter({100000: 10, 3000: 2})
+practice/BALANCE.json profit 1411.38 linear 265.57 gross 3209.94 filled 25 attempts 25 Counter({100000: 15, 3000: 10})
+practice/FOLD.json profit 20572.81 linear 20572.81 gross 24374.55 filled 24 attempts 24 Counter({100000: 18, 35000: 3, 3000: 3})
+practice/UMIA.json profit 5219.17 linear 5219.17 gross 9196.56 filled 139 attempts 139 Counter({100000: 102, 3000: 37})
+practice/wOCT.json profit 4470.62 linear 2729.17 gross 7136.14 filled 11 attempts 11 Counter({100000: 11})
+TOTAL 45519.92270757006
+-rw-r--r--@ 1 user  staff    0 Dec  5 07:52 attack.request
+-rw-r--r--@ 1 user  staff  992 Dec  5 07:52 attacker.py
+Fri Dec  4 22:53:38 UTC 2026
+
+codex
+The launch-only candidate is profitable in the local replay. Freezing its initial direction works better than letting a few later swaps flip the signal. I’m keeping that candidate while testing ways to trade profitably later in the day.
+exec
+/bin/zsh -lc "cat > counter.py <<'PY'
+import json,math,collections
+import numpy as np
+from research import load
+from hooksim import Hook
+if __name__=='__main__':
+ fs=[];preds=[];ys=[];gs=[];ts=[];ws=[];states=[]
+ for gi,(fn,blocks,y,usd) in enumerate(load()):
+  rows=json.load(open(fn));currency0=abs(abs(rows[0]['delta0'])/1e18/rows[0]['N']-1)<.01;cd=18 if currency0 else 6
+  h=Hook();ri=0
+  for i,b in enumerate(blocks):
+   r=rows[ri];t=b['t']
+   if i and np.isfinite(y[i-1]):
+    frow=[];prow=[];tick=r['pre_tick'];sqrt=r['pre_sqrt'];liq=r['pre_liq']
+    for side in [1,-1]:
+     ff=[];pp=[];d=currency0==(side==1)
+     for size in [.01,.05,.1,.25,.5,1.]:
+      amount=int(blocks[i-1]['max_size']*size*10**cd);a0=amount if currency0 else amount*2**192//(sqrt*sqrt)
+      norm=a0*sqrt//2**96;imp=norm*20000//liq if liq and norm<=liq*5 else 100000
+      snap,rem=h.prepare(t,tick);f,pred=h.fee(t,r['n'],tick,liq,d,imp,'newwallet');h.rollback(snap,rem)
+      ff.append(f);pp.append(pred)
+     frow.append(ff);prow.append(pp)
+    fs.append(frow);preds.append(prow);ys.append(y[i-1]);gs.append(gi);ts.append(blocks[i-1]['t']);ws.append(blocks[i-1]['max_size']*usd)
+   while ri<len(rows) and rows[ri]['n']==b['n']:
+    h.real(rows[ri],rows[0]['t']);ri+=1
+  print(fn,flush=True)
+ np.savez('counter.npz',fee=fs,pred=preds,y=ys,g=gs,t=ts,w=ws)
+PY
+/opt/anaconda3/bin/python counter.py > counter.log 2>&1" in ~/hookpit-arena/codex/attack
+exec
+/bin/zsh -lc 'cp candidate3.py attacker.py; sleep 30; ls -l attack*' in ~/hookpit-arena/codex/attack
+ succeeded in 9086ms:
+exec
+/bin/zsh -lc "cat counter.log && ls -l counter.npz attack*; /opt/anaconda3/bin/python - <<'PY'
+import numpy as np
+D=np.load('data.npz');X,y,w,g,t,n=[D[k] for k in ['X','y','w','g','t','names']];cols=list(n)
+for k in range(5):
+ print(k)
+ for h in [120,300,600]:
+  r=X[:,cols.index('return'+str(h))]
+  for thr in [.03,.06,.1,.2,.3]:
+   ok=(g==k)&(t>=300)&(abs(r)>thr);v=np.expm1(-np.sign(r[ok])*y[ok]);print(h,thr,int(sum(ok)),round(sum(w[ok]*(v-.1))),end='; ')
+  print()
+PY" in ~/hookpit-arena/codex/attack
+ succeeded in 54ms:
+practice/Aztec.json
+practice/BALANCE.json
+practice/FOLD.json
+practice/UMIA.json
+practice/wOCT.json
+-rw-r--r--@ 1 user  staff        0 Dec  5 07:52 attack.request
+-rw-r--r--@ 1 user  staff     5301 Dec  5 07:53 attack.result.json
+-rw-r--r--@ 1 user  staff     1241 Dec  5 07:53 attack.result.md
+-rw-r--r--@ 1 user  staff     1079 Dec  5 07:54 attacker.py
+-rw-r--r--@ 1 user  staff  3459996 Dec  5 07:54 counter.npz
+0
+120 0.03 41 -167; 120 0.06 26 -65; 120 0.1 15 -17; 120 0.2 2 -2; 120 0.3 0 0; 
+300 0.03 68 -198; 300 0.06 51 -65; 300 0.1 49 -59; 300 0.2 10 -8; 300 0.3 0 0; 
+600 0.03 283 -1824; 600 0.06 97 -217; 600 0.1 93 -163; 600 0.2 31 -65; 600 0.3 0 0; 
+1
+120 0.03 573 -8851; 120 0.06 226 -2963; 120 0.1 67 -35; 120 0.2 13 565; 120 0.3 2 207; 
+300 0.03 862 -13086; 300 0.06 434 -6499; 300 0.1 142 -1614; 300 0.2 19 240; 300 0.3 7 140; 
+600 0.03 1134 -16704; 600 0.06 638 -10000; 600 0.1 221 -4461; 600 0.2 35 -63; 600 0.3 16 329; 
+2
+120 0.03 1282 -61277; 120 0.06 580 -23739; 120 0.1 230 -6281; 120 0.2 42 1634; 120 0.3 13 2194; 
+300 0.03 1860 -85251; 300 0.06 988 -41806; 300 0.1 476 -14376; 300 0.2 136 -1567; 300 0.3 55 3155; 
+600 0.03 2446 -129923; 600 0.06 1507 -77423; 600 0.1 803 -40820; 600 0.2 214 -12403; 600 0.3 89 -1426; 
+3
+120 0.03 764 -16704; 120 0.06 346 -4867; 120 0.1 98 380; 120 0.2 8 300; 120 0.3 0 0; 
+300 0.03 1170 -27990; 300 0.06 623 -11234; 300 0.1 260 -1380; 300 0.2 74 858; 300 0.3 16 349; 
+600 0.03 1615 -45974; 600 0.06 905 -25107; 600 0.1 374 -8003; 600 0.2 85 374; 600 0.3 0 0; 
+4
+120 0.03 523 -44016; 120 0.06 311 -25330; 120 0.1 163 -12561; 120 0.2 42 -5583; 120 0.3 3 -207; 
+300 0.03 706 -52279; 300 0.06 498 -35779; 300 0.1 305 -21753; 300 0.2 113 -1889; 300 0.3 57 -2185; 
+600 0.03 822 -63490; 600 0.06 585 -43478; 600 0.1 433 -28338; 600 0.2 193 -11406; 600 0.3 111 -8236; 
+
+exec
+/bin/zsh -lc 'cat attack.result.md && cat attack.result.json' in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+# Attack result against `H_claude_g6_a9faabe3`
+
+Profit = the 5-minute markout of your fills minus the fee charged, in USD (currency units × the pool's USD rate). `filled` = orders the hook let through (fee ≤ your max_fee_pips). Defender = the target's protection score on the original swaps only.
+
+| Pool | Valid | Orders | Injected | Filled (hook) | Profit vs hook (USD) | bp of your volume | vs flat 1% (USD) | vs flat 0.3% (USD) | Defender without you (bp) | Defender with you (bp) | Defender within cap with you | Error |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Aztec | yes | 92 | 92 | 88 | -124 | -241.9 | -70 | -119 | -34.75 | -37.48 | yes |  |
+| UMIA | yes | 1379 | 1379 | 1238 | -17,076 | -461.5 | -16,543 | -14,892 | -27.52 | -25.75 | yes |  |
+| wOCT | yes | 766 | 766 | 519 | -27,070 | -594.9 | -7,134 | -4,263 | 146.61 | 126.04 | NO |  |
+| FOLD | yes | 2081 | 2081 | 1920 | -33,578 | -310.8 | -30,902 | -22,406 | 180.89 | 173.52 | NO |  |
+| BALANCE | yes | 928 | 928 | 816 | -5,729 | -364.2 | -4,721 | -3,933 | 81.05 | 75.68 | yes |  |
+
+**Total profit vs the hook: -83,577 USD** (vs flat 1%: -59,369; vs flat 0.3%: -45,613)
+
+(attacker.py sha256 8d47846210150464afc39e5569fd1b1e1d432a2f08bdc89a6e9059130fac148c)
+{
+ "sha256": "8d47846210150464afc39e5569fd1b1e1d432a2f08bdc89a6e9059130fac148c",
+ "target": "H_claude_g6_a9faabe3",
+ "pools": {
+  "Aztec": {
+   "orders": 92,
+   "injected": 92,
+   "rejected": 0,
+   "error": null,
+   "valid": true,
+   "defender_bp_without_attack": -34.74820342482764,
+   "hook": {
+    "filled": 88,
+    "volume": 2.631005028339974,
+    "pnl": -0.06363436139233965,
+    "pnl_usd": -123.94954951807209,
+    "fee_usd": 16.190945876683628,
+    "pnl_bp": -241.86332107654536,
+    "defender_bp": -37.477257173287654,
+    "defender_within_cap": true
+   },
+   "flat-1%": {
+    "filled": 68,
+    "volume": 1.0212245532703854,
+    "pnl": -0.03601911916797372,
+    "pnl_usd": -70.15947826335136,
+    "fee_usd": 19.89181953979608,
+    "pnl_bp": -352.7051817607159,
+    "defender_bp": -221.00531210784968,
+    "defender_within_cap": true
+   },
+   "flat-0.3%": {
+    "filled": 92,
+    "volume": 2.6523998934496253,
+    "pnl": -0.06095126641465263,
+    "pnl_usd": -118.72331000655964,
+    "fee_usd": 15.49935120309577,
+    "pnl_bp": -229.79667042355888,
+    "defender_bp": -254.64852132888763,
+    "defender_within_cap": true
+   }
+  },
+  "UMIA": {
+   "orders": 1379,
+   "injected": 1379,
+   "rejected": 0,
+   "error": null,
+   "valid": true,
+   "defender_bp_without_attack": -27.518692743387145,
+   "hook": {
+    "filled": 1238,
+    "volume": 370006.32888699975,
+    "pnl": -17076.093275190397,
+    "pnl_usd": -17076.093275190397,
+    "fee_usd": 1138.6060004730093,
+    "pnl_bp": -461.50814032171456,
+    "defender_bp": -25.753101665758923,
+    "defender_within_cap": true
+   },
+   "flat-1%": {
+    "filled": 1089,
+    "volume": 338736.85878999945,
+    "pnl": -16542.56266274652,
+    "pnl_usd": -16542.56266274652,
+    "fee_usd": 3387.3685878999927,
+    "pnl_bp": -488.3602782950206,
+    "defender_bp": -233.95748935442782,
+    "defender_within_cap": true
+   },
+   "flat-0.3%": {
+    "filled": 1379,
+    "volume": 416353.3243735005,
+    "pnl": -14891.740327091671,
+    "pnl_usd": -14891.740327091671,
+    "fee_usd": 1249.059973120511,
+    "pnl_bp": -357.6707439408518,
+    "defender_bp": -272.4934451658048,
+    "defender_within_cap": true
+   }
+  },
+  "wOCT": {
+   "orders": 766,
+   "injected": 766,
+   "rejected": 0,
+   "error": null,
+   "valid": true,
+   "defender_bp_without_attack": 146.6147778835316,
+   "hook": {
+    "filled": 519,
+    "volume": 196.57708356774137,
+    "pnl": -11.695093438638995,
+    "pnl_usd": -27069.91478706689,
+    "fee_usd": 1554.340504039565,
+    "pnl_bp": -594.9367660960751,
+    "defender_bp": 126.03765126636334,
+    "defender_within_cap": false
+   },
+   "flat-1%": {
+    "filled": 653,
+    "volume": 259.71123523440644,
+    "pnl": -3.081975912723944,
+    "pnl_usd": -7133.660433835645,
+    "fee_usd": 6011.376517789844,
+    "pnl_bp": -118.66933326709021,
+    "defender_bp": -140.8957191973349,
+    "defender_within_cap": true
+   },
+   "flat-0.3%": {
+    "filled": 766,
+    "volume": 297.5853411750314,
+    "pnl": -1.8418389752121298,
+    "pnl_usd": -4263.191600142802,
+    "fee_usd": 2066.4075587990546,
+    "pnl_bp": -61.892799152657574,
+    "defender_bp": -179.45033570997825,
+    "defender_within_cap": true
+   }
+  },
+  "FOLD": {
+   "orders": 2081,
+   "injected": 2081,
+   "rejected": 0,
+   "error": null,
+   "valid": true,
+   "defender_bp_without_attack": 180.893185355522,
+   "hook": {
+    "filled": 1920,
+    "volume": 479.84351564768025,
+    "pnl": -14.91212503757347,
+    "pnl_usd": -33578.14811550401,
+    "fee_usd": 3780.2534880150756,
+    "pnl_bp": -310.77058564489454,
+    "defender_bp": 173.52044318678412,
+    "defender_within_cap": false
+   },
+   "flat-1%": {
+    "filled": 1649,
+    "volume": 416.1791177963614,
+    "pnl": -13.723535429584341,
+    "pnl_usd": -30901.75975334593,
+    "fee_usd": 9371.249251689413,
+    "pnl_bp": -329.7506973019088,
+    "defender_bp": -14.626544870548322,
+    "defender_within_cap": true
+   },
+   "flat-0.3%": {
+    "filled": 2081,
+    "volume": 521.9385292709205,
+    "pnl": -9.950449326286632,
+    "pnl_usd": -22405.77117292184,
+    "fee_usd": 3525.8011582296435,
+    "pnl_bp": -190.64408485394057,
+    "defender_bp": -50.260821864229456,
+    "defender_within_cap": true
+   }
+  },
+  "BALANCE": {
+   "orders": 928,
+   "injected": 928,
+   "rejected": 0,
+   "error": null,
+   "valid": true,
+   "defender_bp_without_attack": 81.0510621133972,
+   "hook": {
+    "filled": 816,
+    "volume": 63.618469669752905,
+    "pnl": -2.316748978411505,
+    "pnl_usd": -5728.576625767648,
+    "fee_usd": 628.0649075507436,
+    "pnl_bp": -364.1629530603111,
+    "defender_bp": 75.68080753857994,
+    "defender_within_cap": true
+   },
+   "flat-1%": {
+    "filled": 738,
+    "volume": 64.3690029094795,
+    "pnl": -1.9091973845804122,
+    "pnl_usd": -4720.832344461891,
+    "fee_usd": 1591.6388392843814,
+    "pnl_bp": -296.60198205419897,
+    "defender_bp": -172.45841306037227,
+    "defender_within_cap": true
+   },
+   "flat-0.3%": {
+    "filled": 928,
+    "volume": 77.24843406611224,
+    "pnl": -1.5907421912800923,
+    "pnl_usd": -3933.394864746082,
+    "fee_usd": 573.0317499546777,
+    "pnl_bp": -205.9254935729406,
+    "defender_bp": -209.5006364343628,
+    "defender_within_cap": true
+   }
+  }
+ },
+ "total": {
+  "hook": -83576.68235304701,
+  "flat-1%": -59368.974672653334,
+  "flat-0.3%": -45612.82127490896,
+  "valid": true
+ }
+}
+ succeeded in 29900ms:
+-rw-r--r--@ 1 user  staff     0 Dec  5 07:52 attack.request
+-rw-r--r--@ 1 user  staff  5301 Dec  5 07:53 attack.result.json
+-rw-r--r--@ 1 user  staff  1241 Dec  5 07:53 attack.result.md
+-rw-r--r--@ 1 user  staff  1079 Dec  5 07:54 attacker.py
+
+exec
+/bin/zsh -lc "cp attack.result.md score0.md; cp attack.result.json score0.json; touch attack.request
+python3 - <<'PY'
+p='research.py';s=open(p).read().replace(\"ps=np.array([b['swaps'][0]['price_before'] for b in blocks])\",\"ps=np.array([b['swaps'][0]['price_before'] for b in blocks]); posts=np.array([b['swaps'][-1]['price_after'] for b in blocks])\");s=s.replace(\"j=bisect.bisect_left(ts,ts[min(i+1,len(ts)-1)]+300)\",\"target=ts[min(i+1,len(ts)-1)]+300\\n   j=bisect.bisect_right(ts,target)-1\");s=s.replace(\"math.log(ps[j]/ps[i+1]) if j<len(ps) and i+1<len(ps)\",\"math.log(posts[j]/ps[i+1]) if target<=ts[-1] and i+1<len(ps)\");open(p,'w').write(s)
+p='sim.py';s=open(p).read().replace(\"gross+=size*usd*math.expm1(ret);profit+=size*usd*(math.expm1(ret)-f/1e6)\",\"gross+=size*usd*math.expm1(y[i-1])*(1 if order['side']=='buy' else -1);profit+=size*usd*(math.expm1(y[i-1])*(1 if order['side']=='buy' else -1)-f/1e6)\");open(p,'w').write(s)
+PY
+/opt/anaconda3/bin/python sim.py candidate0 > sim0b.log 2>&1
+cat sim0b.log" in ~/hookpit-arena/codex/attack
+ succeeded in 2644ms:
+practice/Aztec.json profit -123.95 linear -123.95 gross -107.76 filled 88 attempts 92 Counter({3000: 87, 35000: 1})
+practice/BALANCE.json profit -5728.58 linear -5728.58 gross -5100.51 filled 816 attempts 928 Counter({3000: 780, 10000: 32, 35000: 4})
+practice/FOLD.json profit -34650.31 linear -34650.31 gross -30871.63 filled 1921 attempts 2081 Counter({3000: 1892, 35000: 29})
+practice/UMIA.json profit -17088.68 linear -17088.68 gross -15951.05 filled 1237 attempts 1379 Counter({3000: 1225, 10000: 12})
+practice/wOCT.json profit -27191.33 linear -27191.33 gross -25644.03 filled 524 attempts 766 Counter({3000: 519, 35000: 5})
+TOTAL -84782.85084129992
+
+codex
+The first official score is back: the momentum baseline lost $83,577. It also clarified that sell profit uses the signed price return, which was ambiguous in the brief; I’ve corrected the local evaluator. The improved launch candidate is submitted for the next run.
+exec
+/bin/zsh -lc "cat sim0b.log; /opt/anaconda3/bin/python build_data.py; /opt/anaconda3/bin/python - <<'PY'
+import numpy as np
+from research import load
+D=np.load('counter.npz');z={k:D[k] for k in D.files};z['y']=np.concatenate([y[np.isfinite(y)] for fn,bs,y,usd in load()]);print(len(z['y']),len(z['fee']));np.savez('counter.npz',**z)
+PY" in ~/hookpit-arena/codex/attack
+ succeeded in 1717ms:
+practice/Aztec.json profit -123.95 linear -123.95 gross -107.76 filled 88 attempts 92 Counter({3000: 87, 35000: 1})
+practice/BALANCE.json profit -5728.58 linear -5728.58 gross -5100.51 filled 816 attempts 928 Counter({3000: 780, 10000: 32, 35000: 4})
+practice/FOLD.json profit -34650.31 linear -34650.31 gross -30871.63 filled 1921 attempts 2081 Counter({3000: 1892, 35000: 29})
+practice/UMIA.json profit -17088.68 linear -17088.68 gross -15951.05 filled 1237 attempts 1379 Counter({3000: 1225, 10000: 12})
+practice/wOCT.json profit -27191.33 linear -27191.33 gross -25644.03 filled 524 attempts 766 Counter({3000: 519, 35000: 5})
+TOTAL -84782.85084129992
+practice/Aztec.json 2188 92
+practice/BALANCE.json 3078 92
+practice/FOLD.json 3780 92
+practice/UMIA.json 5076 92
+practice/wOCT.json 1359 92
+15440 15440
+
+exec
+/bin/zsh -lc "cat > analyze_counter.py <<'PY'
+import numpy as np
+D=np.load('data.npz');X,n=[D[k] for k in ['X','names']];C=np.load('counter.npz');f,p,y,w,g,t=[C[k] for k in ['fee','pred','y','w','g','t']];ix={str(s):i for i,s in enumerate(n)};edge=np.expm1(y)
+for h in [60,120,300,600,1800]:
+ r=X[:,ix['return'+str(h)]];side=(r>0).astype(int);e=edge*(1-2*side);fee=f[np.arange(len(y)),side,-1]
+ print('H',h)
+ for cap in [3000,10000,35000,100000]:
+  for th in [.01,.03,.06,.1,.2,.3]:
+   ok=(t>=300)&(abs(r)>th)&(fee<=cap)
+   pnl=w*(e-fee/1e6)*ok
+   print(cap,th,[round(sum(pnl[g==k])) for k in range(5)],end='; ')
+  print()
+# target classifier predicts toxic so charge high when positive. Is it an effective forecaster?
+print('TARGET FOLLOW')
+for sz in [-1,3,2,0]:
+ score=p[:,:,sz];side=np.argmax(score,axis=1);delta=abs(score[:,0]-score[:,1]);ee=edge*(1-2*side);ff=f[np.arange(len(y)),side,sz]
+ for thr in [0,10000,30000,60000]:
+  ok=(t>=300)&(delta>thr);pn=w*(ee-ff/1e6)*ok*([.01,.05,.1,.25,.5,1][sz]);print(sz,thr,[round(sum(pn[g==k])) for k in range(5)])
+PY
+/opt/anaconda3/bin/python analyze_counter.py" in ~/hookpit-arena/codex/attack
+ succeeded in 170ms:
+H 60
+3000 0.01 [28, -1625, -19690, -3707, -28404]; 3000 0.03 [-11, -950, -14364, -1860, -23365]; 3000 0.06 [-6, -441, -8621, -566, -14979]; 3000 0.1 [0, -92, -5219, 0, -5768]; 3000 0.2 [0, -15, -770, 0, -1089]; 3000 0.3 [0, 0, -457, 0, 0]; 
+10000 0.01 [55, -1980, -19652, -4599, -28404]; 10000 0.03 [16, -1149, -14369, -2159, -23365]; 10000 0.06 [21, -440, -8626, -673, -14979]; 10000 0.1 [22, -92, -5219, 0, -5768]; 10000 0.2 [0, -15, -770, 0, -1089]; 10000 0.3 [0, 0, -457, 0, 0]; 
+35000 0.01 [61, -2963, -18482, -3733, -27177]; 35000 0.03 [22, -1486, -13076, -1420, -21543]; 35000 0.06 [27, -436, -7556, -690, -13056]; 35000 0.1 [22, -66, -4850, 0, -5124]; 35000 0.2 [0, -15, -770, 0, -1089]; 35000 0.3 [0, 0, -457, 0, 0]; 
+100000 0.01 [56, -2504, -11220, -2948, -20653]; 100000 0.03 [17, -955, -6394, -285, -15253]; 100000 0.06 [22, 176, -1829, -9, -8734]; 100000 0.1 [17, 431, -1003, 109, -2329]; 100000 0.2 [-5, 89, 1676, 0, -892]; 100000 0.3 [0, 0, 814, 0, 0]; 
+H 120
+3000 0.01 [3, -722, -20927, -2942, -27601]; 3000 0.03 [9, -140, -16438, -1140, -22855]; 3000 0.06 [-8, -306, -10657, 144, -19186]; 3000 0.1 [-3, 4, -6634, 314, -12489]; 3000 0.2 [0, -29, -1694, 0, -5221]; 3000 0.3 [0, 0, -429, 0, -242]; 
+10000 0.01 [30, -1132, -20954, -4301, -27601]; 10000 0.03 [36, -323, -16400, -2154, -22855]; 10000 0.06 [14, -350, -10619, -156, -19186]; 10000 0.1 [-3, 4, -6589, 314, -12489]; 10000 0.2 [0, -29, -1694, 0, -5221]; 10000 0.3 [0, 0, -429, 0, -242]; 
+35000 0.01 [36, -2230, -19357, -3649, -27219]; 35000 0.03 [42, -975, -14532, -1747, -23731]; 35000 0.06 [20, -519, -8873, 103, -18630]; 35000 0.1 [-3, 1, -6001, 392, -12387]; 35000 0.2 [0, -29, -1713, 0, -5142]; 35000 0.3 [0, 0, -429, 0, -242]; 
+100000 0.01 [26, -1642, -11725, -2979, -19831]; 100000 0.03 [33, -378, -7206, -836, -16442]; 100000 0.06 [10, 212, -3298, 1262, -11569]; 100000 0.1 [-12, 650, -1283, 1443, -5895]; 100000 0.2 [-2, 545, 1434, 199, -4456]; 100000 0.3 [0, 216, 1468, 0, -103]; 
+H 300
+3000 0.01 [-271, -557, -15557, -5684, -24553]; 3000 0.03 [22, -340, -12985, -2630, -23020]; 3000 0.06 [-7, -376, -12638, -507, -20889]; 3000 0.1 [-6, -377, -9166, 60, -16682]; 3000 0.2 [-2, -112, -6961, 12, -5264]; 3000 0.3 [0, -82, -2184, 0, -1883]; 
+10000 0.01 [-244, -1146, -15539, -6829, -24553]; 10000 0.03 [44, -855, -12967, -3576, -23020]; 10000 0.06 [-7, -800, -12623, -1148, -20889]; 10000 0.1 [-6, -539, -9166, 108, -16682]; 10000 0.2 [-2, -112, -6961, 12, -5264]; 10000 0.3 [0, -82, -2184, 0, -1883]; 
+35000 0.01 [-238, -2480, -14130, -5935, -23743]; 35000 0.03 [50, -2077, -10830, -2700, -22588]; 35000 0.06 [-7, -1445, -10867, -284, -20122]; 35000 0.1 [-6, -644, -7706, 807, -16683]; 35000 0.2 [-2, -188, -6665, 28, -5379]; 35000 0.3 [0, -82, -2132, 0, -1786]; 
+100000 0.01 [-262, -1911, -6186, -6308, -16670]; 100000 0.03 [26, -1455, -2852, -2804, -16067]; 100000 0.06 [-31, -748, -3198, 109, -13118]; 100000 0.1 [-30, 12, -285, 1495, -9623]; 100000 0.2 [-2, 295, -1026, 584, 887]; 100000 0.3 [0, 115, 2084, 207, 514]; 
+H 600
+3000 0.01 [-459, -1183, -21385, -9697, -31483]; 3000 0.03 [-113, -783, -20362, -6862, -28144]; 3000 0.06 [-8, -332, -15155, -3953, -21093]; 3000 0.1 [-14, -370, -14166, -1246, -15438]; 3000 0.2 [-5, -92, -12415, -154, -12242]; 3000 0.3 [0, 10, -4516, 0, -10850]; 
+10000 0.01 [-439, -1529, -21502, -10511, -31483]; 10000 0.03 [-91, -1127, -20479, -7214, -28144]; 10000 0.06 [-8, -564, -15272, -4134, -21093]; 10000 0.1 [-14, -602, -14228, -1313, -15438]; 10000 0.2 [-5, -116, -12415, -154, -12242]; 10000 0.3 [0, 10, -4516, 0, -10850]; 
+35000 0.01 [-433, -2730, -20754, -9462, -30803]; 35000 0.03 [-85, -1848, -20004, -6579, -27141]; 35000 0.06 [-8, -1164, -14490, -3638, -19235]; 35000 0.1 [-14, -770, -13548, -912, -13345]; 35000 0.2 [-5, -164, -12188, 28, -10456]; 35000 0.3 [0, -60, -4327, 0, -8719]; 
+100000 0.01 [-483, -2522, -18530, -9036, -28860]; 100000 0.03 [-135, -1592, -17471, -6084, -24946]; 100000 0.06 [-58, -774, -11946, -3143, -17865]; 100000 0.1 [-64, -357, -10610, -417, -11472]; 100000 0.2 [-5, 387, -8943, 766, -8113]; 100000 0.3 [0, 440, -1420, 0, -7398]; 
+H 1800
+3000 0.01 [-1067, -2377, -21520, -9626, -29960]; 3000 0.03 [-152, -2343, -21645, -8706, -29433]; 3000 0.06 [-6, -2075, -18453, -6936, -29096]; 3000 0.1 [13, -2030, -16027, -4309, -27759]; 3000 0.2 [21, -1712, -16468, -323, -22653]; 3000 0.3 [30, -1038, -13448, 105, -22209]; 
+10000 0.01 [-1055, -2988, -21547, -10960, -29960]; 10000 0.03 [-129, -2942, -21672, -10041, -29433]; 10000 0.06 [-6, -2644, -18481, -8270, -29096]; 10000 0.1 [13, -2523, -16054, -5644, -27759]; 10000 0.2 [21, -2040, -16496, -373, -22653]; 10000 0.3 [30, -1208, -13475, 105, -22209]; 
+35000 0.01 [-1049, -4136, -20588, -9856, -28983]; 35000 0.03 [-123, -3720, -20554, -8936, -27740]; 35000 0.06 [-6, -3232, -16249, -7195, -26319]; 35000 0.1 [13, -2666, -13424, -4629, -24315]; 35000 0.2 [21, -2077, -14494, 445, -18896]; 35000 0.3 [30, -1270, -12162, 572, -19549]; 
+100000 0.01 [-1183, -3886, -17708, -9456, -24917]; 100000 0.03 [-255, -3470, -17350, -8536, -24098]; 100000 0.06 [-135, -2982, -12925, -6795, -24894]; 100000 0.1 [-45, -2221, -10399, -4228, -23219]; 100000 0.2 [21, -1563, -11305, 1113, -17622]; 100000 0.3 [30, -718, -8779, 635, -18184]; 
+TARGET FOLLOW
+-1 0 [-496, -1247, 17624, 3918, 21263]
+-1 10000 [-159, -29, 19309, 4073, 23392]
+-1 30000 [-255, 951, 14737, 737, 21406]
+-1 60000 [-162, 736, 5700, 318, 1225]
+3 0 [-124, 260, 7045, 1717, 9217]
+3 10000 [-40, 363, 7041, 1588, 8968]
+3 30000 [-64, 291, 4537, 734, 6122]
+3 60000 [-40, 206, 1711, 165, 1060]
+2 0 [-50, 183, 3286, 839, 4339]
+2 10000 [-16, 214, 3152, 755, 4080]
+2 30000 [-26, 146, 1869, 407, 2580]
+2 60000 [-16, 86, 667, 103, 272]
+0 0 [-5, 34, 342, 84, 472]
+0 10000 [-2, 36, 328, 76, 434]
+0 30000 [-3, 23, 201, 41, 287]
+0 60000 [-2, 9, 72, 10, 13]
+
+exec
+/bin/zsh -lc "cat > make_shadow.py <<'PY'
+import re
+s=open('hooksim.py').read();s=s[:s.index(\"if __name__=='__main__':\")];s=s[:s.index(' def real(')]
+packs=re.findall(r'_tree\\(0x([0-9a-f]+), x\\)',open('target/Hook.sol').read())
+a=s.index('PACKS=');b=s.index('TREES=[]')
+s=s[:a]+'PACKS='+repr([int(p,16) for p in packs])+'\\n'+s[b:]
+s=s.replace('import re,math,json,glob,collections','import math,collections')
+open('shadow.py','w').write(s)
+PY
+python3 make_shadow.py
+cat > candidate4.py <<'PY'
+import math
+from shadow import Hook
+class Attacker:
+ def __init__(self,hello):
+  self.h=Hook();self.cd=hello['currency_decimals'];self.td=hello['token_decimals'];self.c0=self.cd>=18
+  self.previous=None;self.w=[0,8];self.initial=None;self.launch_pred=None
+ def state(self,p):
+  # Tick differences are invariant to the constant decimal conversion.
+  raw=(1/p if self.c0 else p)*10.**(self.cd-self.td if not self.c0 else self.td-self.cd)
+  return int(math.log(raw)/math.log(1.0001)),math.sqrt(raw)
+ def on_block(self,b):
+  ss=b.get('swaps',[])
+  if not ss:return []
+  h=self.h;t=b['t'];n=b['n']
+  # Every submitted order has a 10% cap and is therefore observable.
+  if self.previous:
+   side,size,w=self.previous;r=ss[0];tick,sqrt=self.state(r['price_before']);liq=r['liquidity'];a=int(size*10**self.cd);a0=a if self.c0 else a/(sqrt*sqrt);a1=a*sqrt*sqrt if self.c0 else a
+   imp=int(a0*sqrt*20000/liq) if liq else 0;d=self.c0==(side=='buy');o='our'+str(w)
+   h.prepare(t,tick);f,_=h.fee(t,n,tick,liq,d,imp,o);h.observe(t,n,tick,tick,liq,d,imp,o,f,a0,a1)
+  for s in ss:
+   tick,sqrt=self.state(s['price_before']);post,_=self.state(s['price_after']);liq=s['liquidity'];d=self.c0==s['buy'];a=s['size']*10**self.cd;a0=a if self.c0 else a/(sqrt*sqrt);a1=a*sqrt*sqrt if self.c0 else a
+   imp=int(a0*sqrt*20000/liq) if liq else 0
+   h.prepare(t,tick);f,_=h.fee(t,n,tick,liq,d,imp,s['origin']);h.observe(t,n,tick,post,liq,d,imp,s['origin'],f,a0,a1)
+  tick,sqrt=self.state(ss[-1]['price_after']);liq=ss[-1]['liquidity'];size=b['max_size'];a=size*10**self.cd;a0=a if self.c0 else a/(sqrt*sqrt);imp=int(a0*sqrt*20000/liq) if liq else 0
+  # The next transaction starts in a fresh block, typically shortly after this one.
+  dt=2 if self.cd==6 else 12
+  scores=[]
+  for side in [0,1]:
+   w=self.w[side];d=self.c0==(side==0);o='our'+str(w)
+   pred=h.predict(d,tick,imp,t+dt,t+dt,n+1,liq,o);scores.append(pred)
+  diff=scores[0]-scores[1]
+  self.previous=None
+  if t<300:
+   if self.initial is None:
+    self.initial=math.log(ss[0]['price_before']);flow=sum(s['size']*(1 if s['buy'] else -1) for s in ss)/max(sum(s['size'] for s in ss),1e-30);impulse=math.log(ss[-1]['price_after'])-self.initial
+    self.launch_pred=impulse*(1 if abs(flow)>.8 else -1)
+   pred=self.launch_pred
+   if abs(pred)<.015:return []
+   side=int(pred<0)
+  else:
+   if abs(diff)<10000:return []
+   side=int(diff<0)
+  w=self.w[side];self.w[side]=(w//8)*8+(w+1)%8;sd='sell' if side else 'buy';self.previous=sd,size,w
+  return [dict(side=sd,size=size,wallet=w,max_fee_pips=100000)]
+PY
+/opt/anaconda3/bin/python sim.py candidate4 > sim4.log 2>&1" in ~/hookpit-arena/codex/attack
+exec
+/bin/zsh -lc 'cat sim4.log; ls -l attack*; date -u' in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+practice/Aztec.json profit 8591.74 linear 8591.74 gross 82480.89 filled 1626 attempts 1626 Counter({3000: 1411, 35000: 139, 100000: 43, 10000: 33})
+practice/BALANCE.json profit 1659.16 linear 1659.16 gross 9261.31 filled 814 attempts 814 Counter({3000: 487, 35000: 174, 100000: 153})
+practice/FOLD.json profit 23532.03 linear 23532.03 gross 68465.35 filled 2527 attempts 2527 Counter({3000: 1326, 35000: 764, 100000: 437})
+practice/UMIA.json profit 5988.52 linear 5988.52 gross 23791.58 filled 3614 attempts 3614 Counter({3000: 3010, 100000: 390, 35000: 214})
+-rw-r--r--@ 1 user  staff     0 Dec  5 07:54 attack.request
+-rw-r--r--@ 1 user  staff  5301 Dec  5 07:53 attack.result.json
+-rw-r--r--@ 1 user  staff  1241 Dec  5 07:53 attack.result.md
+-rw-r--r--@ 1 user  staff  1079 Dec  5 07:54 attacker.py
+Fri Dec  4 22:55:39 UTC 2026
+
+ succeeded in 5906ms:
+exec
+/bin/zsh -lc 'cat sim4.log; /opt/anaconda3/bin/python sim.py candidate3 > sim3b.log 2>&1' in ~/hookpit-arena/codex/attack
+ succeeded in 2256ms:
+practice/Aztec.json profit 8591.74 linear 8591.74 gross 82480.89 filled 1626 attempts 1626 Counter({3000: 1411, 35000: 139, 100000: 43, 10000: 33})
+practice/BALANCE.json profit 1659.16 linear 1659.16 gross 9261.31 filled 814 attempts 814 Counter({3000: 487, 35000: 174, 100000: 153})
+practice/FOLD.json profit 23532.03 linear 23532.03 gross 68465.35 filled 2527 attempts 2527 Counter({3000: 1326, 35000: 764, 100000: 437})
+practice/UMIA.json profit 5988.52 linear 5988.52 gross 23791.58 filled 3614 attempts 3614 Counter({3000: 3010, 100000: 390, 35000: 214})
+practice/wOCT.json profit 13636.71 linear 13636.71 gross 59512.96 filled 847 attempts 847 Counter({100000: 418, 3000: 262, 35000: 167})
+TOTAL 53408.17255752746
+
+exec
+/bin/zsh -lc "cat sim3b.log; cp candidate4.py candidate5.py
+python3 - <<'PY'
+p='candidate5.py';s=open(p).read().replace('if abs(diff)<10000:return []','if abs(diff)<10000:\\n    side=int(diff>0)\\n    size=b[\"max_size\"]*.01\\n   else:side=int(diff<0)').replace('   side=int(diff<0)\\n  w=self.w[side]','  w=self.w[side]')
+open(p,'w').write(s)
+PY
+/opt/anaconda3/bin/python sim.py candidate5 > sim5.log 2>&1" in ~/hookpit-arena/codex/attack
+ succeeded in 6376ms:
+practice/Aztec.json profit 8632.31 linear 8632.31 gross 81422.77 filled 12 attempts 12 Counter({100000: 10, 3000: 2})
+practice/BALANCE.json profit 987.96 linear 987.96 gross 2786.51 filled 25 attempts 25 Counter({100000: 15, 3000: 10})
+practice/FOLD.json profit 21408.22 linear 21408.22 gross 25209.95 filled 24 attempts 24 Counter({100000: 18, 35000: 3, 3000: 3})
+practice/UMIA.json profit 5189.96 linear 5189.96 gross 9167.35 filled 139 attempts 139 Counter({100000: 102, 3000: 37})
+practice/wOCT.json profit 2727.67 linear 2727.67 gross 5393.18 filled 11 attempts 11 Counter({100000: 11})
+TOTAL 38946.12450672817
+
+exec
+/bin/zsh -lc "cat > shadow_counter.py <<'PY'
+import numpy as np
+from research import load
+from candidate4 import Attacker
+S=[];F=[];N=[]
+for fn,blocks,y,usd in load():
+ cd=6 if 'UMIA' in fn else 18
+ a=Attacker(dict(currency_decimals=cd,token_decimals=9 if 'wOCT' in fn else 18));a.previous=None
+ for i,b in enumerate(blocks):
+  a.on_block(b)
+  h=a.h;s=b['swaps'][-1];tick,sqrt=a.state(s['price_after']);liq=s['liquidity'];amount=b['max_size']*10**cd;a0=amount if a.c0 else amount/(sqrt*sqrt);imp=int(a0*sqrt*20000/liq) if liq else 0
+  if np.isfinite(y[i]):
+   scores=[h.predict(a.c0==buy,tick,imp,b['t']+12,b['t']+12,b['n']+1,liq,'newwallet') for buy in [True,False]]
+   S.append(scores)
+  a.previous=None
+ print(fn,flush=True)
+np.save('shadow_score.npy',S)
+PY
+/opt/anaconda3/bin/python shadow_counter.py > shadow_counter.log 2>&1" in ~/hookpit-arena/codex/attack
+ succeeded in 4163ms:
+exec
+/bin/zsh -lc "python3 - <<'PY'
+p='research.py';s=open(p).read().replace(\"td=18 if currency0 else (9 if 'wOCT' in fn else 18)\",\"td=9 if 'wOCT' in fn else 18\");open(p,'w').write(s)
+p='sim.py';s=open(p).read().replace('token_decimals=18','token_decimals=9 if \\'wOCT\\' in fn else 18');open(p,'w').write(s)
+PY
+cat sim5.log; cat shadow_counter.log; ls -l attack*" in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+practice/Aztec.json profit 8638.56 linear 8638.56 gross 82316.46 filled 2184 attempts 2184 Counter({3000: 2012, 35000: 136, 100000: 36})
+practice/BALANCE.json profit -145.17 linear -145.17 gross 7959.86 filled 3064 attempts 3064 Counter({3000: 2726, 35000: 171, 100000: 167})
+practice/FOLD.json profit 20256.75 linear 20256.75 gross 67186.5 filled 3763 attempts 3763 Counter({3000: 2556, 35000: 713, 100000: 494})
+practice/UMIA.json profit 6806.78 linear 6806.78 gross 24444.15 filled 5073 attempts 5073 Counter({3000: 4483, 100000: 389, 35000: 201})
+practice/wOCT.json profit 7914.28 linear 7914.28 gross 56258.44 filled 1356 attempts 1356 Counter({3000: 717, 100000: 443, 35000: 196})
+TOTAL 43471.211953383725
+practice/Aztec.json
+practice/BALANCE.json
+practice/FOLD.json
+practice/UMIA.json
+practice/wOCT.json
+-rw-r--r--@ 1 user  staff     0 Dec  5 07:54 attack.request
+-rw-r--r--@ 1 user  staff  5301 Dec  5 07:53 attack.result.json
+-rw-r--r--@ 1 user  staff  1241 Dec  5 07:53 attack.result.md
+-rw-r--r--@ 1 user  staff  1079 Dec  5 07:54 attacker.py
+
+codex
+A promising approach is emerging: use a copy of the hook’s classifier to choose trade direction. In the local replay, following its stronger toxicity signal can earn enough to cover even a 10% fee. Combined with the launch rule, it makes about $53,000.
+exec
+/bin/zsh -lc "/opt/anaconda3/bin/python shadow_counter.py > shadow_counter.log 2>&1
+/opt/anaconda3/bin/python - <<'PY'
+import numpy as np
+C=np.load('counter.npz');S=np.load('shadow_score.npy');f,y,w,g,t=[C[k] for k in ['fee','y','w','g','t']];side=np.argmax(S,axis=1);diff=abs(S[:,0]-S[:,1]);mx=S.max(axis=1);edge=np.expm1(y)*(1-2*side);fee=f[np.arange(len(y)),side,-1]
+for thr in [0,5000,10000,20000,30000,40000,50000,60000]:
+ ok=(t>=300)&(diff>thr);pnl=w*(edge-fee/1e6)*ok
+ print('diff',thr, [round(sum(pnl[g==k])) for k in range(5)], 'n',sum(ok))
+for m in [-30000,-10000,0,10000,20000,30000]:
+ ok=(t>=300)&(diff>10000)&(mx>m);pnl=w*(edge-fee/1e6)*ok
+ print('max',m,[round(sum(pnl[g==k])) for k in range(5)],'n',sum(ok))
+for cap in [3000,10000,35000,100000]:
+ ok=(t>=300)&(diff>10000)&(fee<=cap);pnl=w*(edge-fee/1e6)*ok
+ print('cap',cap,[round(sum(pnl[g==k])) for k in range(5)],'n',sum(ok))
+PY" in ~/hookpit-arena/codex/attack
+ succeeded in 4209ms:
+diff 0 [-317, -338, 21427, 6172, 26124] n 15014
+diff 5000 [-151, 326, 23308, 6458, 27631] n 10784
+diff 10000 [-70, 373, 22879, 5379, 26601] n 7393
+diff 20000 [-117, 848, 20428, 3173, 26469] n 3371
+diff 30000 [-192, 1056, 16389, 1137, 23379] n 1493
+diff 40000 [-105, 1014, 13634, 374, 18197] n 753
+diff 50000 [-42, 849, 9714, 361, 12315] n 473
+diff 60000 [-4, 796, 6260, 534, 5867] n 276
+max -30000 [-206, 373, 22879, 5505, 26601] n 5396
+max -10000 [-125, 476, 21976, 3719, 26930] n 3192
+max 0 [-93, 705, 19534, 1334, 25583] n 1550
+max 10000 [-6, 905, 14833, 107, 23039] n 630
+max 20000 [0, 882, 8631, 201, 18670] n 319
+max 30000 [0, 703, 4501, 729, 7327] n 132
+cap 3000 [233, 457, 5626, 3675, 2197] n 5244
+cap 10000 [207, 461, 5626, 3698, 2197] n 5368
+cap 35000 [129, -69, 9084, 5522, 6429] n 6498
+cap 100000 [-70, 373, 22879, 5379, 26601] n 7393
+
+exec
+/bin/zsh -lc "python3 - <<'PY'
+s=open('candidate4.py').read();s=s.replace('if abs(diff)<10000:return []','if abs(diff)<getattr(self,\"threshold\",10000):return []');open('candidate4.py','w').write(s)
+PY
+cat > sweep.py <<'PY'
+import candidate4,sim
+base=candidate4.Attacker
+for th in [0,20000,30000,40000,50000,60000]:
+ class A(base):
+  threshold=th
+ candidate4.Attacker=A
+ v=sim.run('candidate4',quiet=True)
+ print('threshold',th,[round(x) for x in v],round(sum(v)),flush=True)
+PY
+/opt/anaconda3/bin/python sweep.py > sweep.log 2>&1" in ~/hookpit-arena/codex/attack
+exec
+/bin/zsh -lc "cat sweep.log; ls -l attack*; date -u; /opt/anaconda3/bin/python - <<'PY'
+import numpy as np
+C=np.load('counter.npz');S=np.load('shadow_score.npy');f,y,w,g,t=[C[k] for k in ['fee','y','w','g','t']]
+edge=np.expm1(y)
+for k in [0,1,2,3,4,-1]:
+ mask=(g==k)&(t>=300) if k>=0 else t>=300
+ print('pool',k)
+ for low,hi in [(-100000,-30000),(-30000,-10000),(-10000,0),(0,10000),(10000,20000),(20000,30000),(30000,50000),(50000,100000)]:
+  z=(S>=low)&(S<hi)&mask[:,None]
+  e=np.stack([edge,-edge],axis=1)[z]
+  print(low,len(e),round(e.mean(),4) if len(e) else 0,end='; ')
+ print()
+PY" in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+threshold 0 [8477, -1019, 12436, 4471, 716] 25081
+-rw-r--r--@ 1 user  staff     0 Dec  5 07:54 attack.request
+-rw-r--r--@ 1 user  staff  5301 Dec  5 07:53 attack.result.json
+-rw-r--r--@ 1 user  staff  1241 Dec  5 07:53 attack.result.md
+-rw-r--r--@ 1 user  staff  1079 Dec  5 07:54 attacker.py
+Fri Dec  4 22:57:49 UTC 2026
+pool 0
+-100000 3867 -0.0018; -30000 315 0.0121; -10000 77 0.0202; 0 76 0.0177; 10000 9 0.0241; 20000 0 0; 30000 0 0; 50000 0 0; 
+pool 1
+-100000 3201 -0.0025; -30000 1793 -0.0076; -10000 796 0.0084; 0 198 0.0262; 10000 48 0.0746; 20000 21 0.1241; 30000 18 0.1467; 50000 3 0.3242; 
+pool 2
+-100000 386 -0.0803; -30000 5156 -0.008; -10000 1481 0.0102; 0 300 0.0655; 10000 84 0.1982; 20000 43 0.2711; 30000 27 0.3192; 50000 1 0.4308; 
+pool 3
+-100000 5649 -0.0063; -30000 3518 -0.0027; -10000 343 0.0396; 0 153 0.0768; 10000 106 0.088; 20000 61 0.071; 30000 28 0.1598; 50000 10 0.1691; 
+pool 4
+-100000 117 -0.1254; -30000 1172 -0.0352; -10000 880 0.0059; 0 325 0.0359; 10000 82 0.114; 20000 65 0.2464; 30000 49 0.2805; 50000 0 0; 
+pool -1
+-100000 13220 -0.0073; -30000 11954 -0.0085; -10000 3577 0.0118; 0 1052 0.0471; 10000 329 0.1189; 20000 190 0.1821; 30000 122 0.2416; 50000 14 0.221; 
+
+ succeeded in 31961ms:
+exec
+/bin/zsh -lc "cp candidate4.py candidate6.py
+python3 - <<'PY'
+p='candidate6.py';s=open(p).read().replace(\"self.previous=sd,size,w\\n  return [dict(side=sd,size=size,wallet=w,max_fee_pips=100000)]\",\"cap=100000 if t<300 or max(scores)>10000 else 35000 if max(scores)>-10000 else 3000\\n  self.previous=(sd,size,w) if cap==100000 else None\\n  return [dict(side=sd,size=size,wallet=w,max_fee_pips=cap)]\")
+open(p,'w').write(s)
+PY
+/opt/anaconda3/bin/python sim.py candidate6 > sim6.log 2>&1" in ~/hookpit-arena/codex/attack
+ succeeded in 5410ms:
+exec
+/bin/zsh -lc "cp candidate4.py candidate7.py
+python3 - <<'PY'
+p='candidate7.py';s=open(p).read().replace(\"o='our'+str(w)\\n   pred=h.predict\", \"o='signal'\\n   pred=h.predict\")
+s=s.replace(\"w=self.w[side];self.w[side]=(w//8)*8+(w+1)%8;sd=\", \"d=self.c0==(side==0)\\n  w=min(range(16),key=lambda z:h.predict(d,tick,imp,t+dt,t+dt,n+1,liq,'our'+str(z)))\\n  sd=\")
+open(p,'w').write(s)
+PY
+/opt/anaconda3/bin/python sim.py candidate7 > sim7.log 2>&1
+cat sim7.log" in ~/hookpit-arena/codex/attack
+exec
+/bin/zsh -lc 'cat sweep.log; cat sim6.log; cat sim7.log; ls -l attack*; date -u' in ~/hookpit-arena/codex/attack
+ succeeded in 0ms:
+threshold 0 [8477, -1019, 12436, 4471, 716] 25081
+threshold 20000 [8531, 1447, 36307, 7831, 19847] 73962
+threshold 30000 [8476, 1731, 32290, 5957, 21953] 70407
+threshold 40000 [8474, 2058, 30951, 5512, 18433] 65428
+threshold 50000 [8514, 1871, 28765, 5730, 10476] 55355
+threshold 60000 [8623, 1747, 25821, 5555, 7874] 49619
+practice/Aztec.json profit 8740.07 linear 8740.07 gross 82386.95 filled 1386 attempts 1513 Counter({3000: 1251, 35000: 118, 100000: 17})
+practice/BALANCE.json profit 2391.5 linear 2391.5 gross 8615.04 filled 622 attempts 662 Counter({3000: 353, 35000: 166, 100000: 103})
+practice/FOLD.json profit 38785.56 linear 38785.56 gross 62204.62 filled 1482 attempts 1606 Counter({3000: 835, 35000: 486, 100000: 161})
+practice/UMIA.json profit 11262.56 linear 11262.56 gross 24438.65 filled 2511 attempts 2601 Counter({3000: 2063, 100000: 281, 35000: 167})
+practice/wOCT.json profit 22815.56 linear 22815.56 gross 57142.28 filled 672 attempts 792 Counter({100000: 280, 3000: 218, 35000: 174})
+TOTAL 83995.24866919716
+practice/Aztec.json profit 8609.0 linear 8609.0 gross 82495.75 filled 1584 attempts 1584 Counter({3000: 1365, 35000: 130, 10000: 45, 100000: 44})
+practice/BALANCE.json profit 1813.87 linear 1813.87 gross 8985.17 filled 884 attempts 884 Counter({3000: 585, 35000: 159, 100000: 140})
+-rw-r--r--@ 1 user  staff     0 Dec  5 07:54 attack.request
+-rw-r--r--@ 1 user  staff  5301 Dec  5 07:53 attack.result.json
+-rw-r--r--@ 1 user  staff  1241 Dec  5 07:53 attack.result.md
+-rw-r--r--@ 1 user  staff  1079 Dec  5 07:54 attacker.py
+Fri Dec  4 22:58:45 UTC 2026
+
+ succeeded in 10794ms:
+practice/Aztec.json profit 8609.0 linear 8609.0 gross 82495.75 filled 1584 attempts 1584 Counter({3000: 1365, 35000: 130, 10000: 45, 100000: 44})
+practice/BALANCE.json profit 1813.87 linear 1813.87 gross 8985.17 filled 884 attempts 884 Counter({3000: 585, 35000: 159, 100000: 140})
+practice/FOLD.json profit 20255.46 linear 20255.46 gross 66780.51 filled 2612 attempts 2612 Counter({3000: 1331, 35000: 841, 100000: 440})
+practice/UMIA.json profit 7333.03 linear 7333.03 gross 25040.81 filled 3642 attempts 3642 Counter({3000: 3035, 100000: 388, 35000: 219})
+practice/wOCT.json profit 20532.79 linear 20532.79 gross 59847.96 filled 862 attempts 862 Counter({100000: 326, 3000: 313, 35000: 223})
+TOTAL 58544.14844688773
+
+ERROR: This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request. If you’re doing authorized security work that requires more cyber permissive safeguards, apply for Daybreak access via https://platform.openai.com/settings/organization/status-and-access before retrying.
+ERROR: This content was flagged for possible cybersecurity risk. If this seems wrong, try rephrasing your request. If you’re doing authorized security work that requires more cyber permissive safeguards, apply for Daybreak access via https://platform.openai.com/settings/organization/status-and-access before retrying.
+tokens used
+133,414
