@@ -96,7 +96,7 @@ def build_and_count(sol_path, contract):
     src = open(sol_path).read().replace('"../HookpitBase.sol"', '"../HookpitBase.sol"').replace('"./HookpitBase.sol"', '"../HookpitBase.sol"')
     open(dst, "w").write(src)
     try:
-        r = subprocess.run(["forge", "build", "--quiet", "--skip", "script", "--skip", "test"], cwd=CONTRACTS, capture_output=True, text=True)
+        r = subprocess.run(["forge", "build", "--quiet", os.path.relpath(dst, CONTRACTS)], cwd=CONTRACTS, capture_output=True, text=True)
         if r.returncode != 0:
             return None, r.stderr[-2000:] + r.stdout[-2000:]
         art = json.load(open(os.path.join(CONTRACTS, "out", os.path.basename(sol_path), f"{contract}.json")))

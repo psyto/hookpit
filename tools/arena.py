@@ -184,8 +184,11 @@ def official_score(src_text, label):
     text = text.replace('"./HookpitBase.sol"', '"../HookpitBase.sol"')
     open(path, "w").write(text)
     errs = C.check_source(text)
-    r = subprocess.run(["forge", "build", "--quiet", "--skip", "script", "--skip", "test"], cwd=CONTRACTS, capture_output=True, text=True)
+    # 提出された 1 ファイルだけをビルドする(ほかの提出のコンパイルエラーに巻き込まれないように)
+    shutil.copy(path, os.path.join(HERE, "contracts", "entries-archive", f"{cname}.sol"))
+    r = subprocess.run(["forge", "build", "--quiet", os.path.join("src", "entries", f"{cname}.sol")], cwd=CONTRACTS, capture_output=True, text=True)
     if r.returncode != 0:
+        os.remove(path)
         return dict(ok=False, errors=errs + ["does not compile: " + (r.stderr + r.stdout)[-1500:]])
     art = json.load(open(os.path.join(CONTRACTS, "out", f"{cname}.sol", f"{cname}.json")))
     got, ref = C.opcodes(art["deployedBytecode"]["object"]), C.reference_counts()
