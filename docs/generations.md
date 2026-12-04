@@ -61,3 +61,10 @@ Generation 3, Codex: its hook is a learned tree ensemble packed into 32-byte con
 |---|---|---|---|---|---|
 | claude | `5bd2b4300ea15061f35fe221bb44347a00ba1c173255d64269bddd50ae700f5f` | 1.65 | yes | 40.4 | 0 |
 | codex | `6cb924adff27e883d6e50dce2c3f3702932b356c6134d1e574414a16cc3eb109` | 53.83 | yes | 59.9 | 1, then 0 |
+
+## Generation 5 (2026-12-04 16:13 JST)
+
+| Agent | Hook sha256 | Practice score (bp) | Within cap | Minutes | Exit |
+|---|---|---|---|---|---|
+| claude | `1ba8285085798f346655667ad82045fc2ceb5c5d92ba69dbb712178fe517a133` | 55.44 | yes | 12.7 | 0 |
+| codex | `a5da92c9bb27206a63b34c02e013ceb62a4a43ecf14767cc6c526aee891da97e` | 68.33 | yes | 56.4 | 0 |

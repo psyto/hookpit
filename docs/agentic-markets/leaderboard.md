@@ -14,3 +14,5 @@ Baselines: oracle +112.5 (upper bound), flat 1% −156.6, flat 0.3% −193.3.
 | g3 | codex | -1.08 | yes |
 | g4 | claude | 1.65 | yes |
 | g4 | codex | 53.83 | yes |
+| g5 | claude | 55.44 | yes |
+| g5 | codex | 68.33 | yes |
