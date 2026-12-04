@@ -1,0 +1,2949 @@
+Reading additional input from stdin...
+OpenAI Codex v0.160.1
+--------
+workdir: ~/src/hookpit
+model: gpt-6.1-sol
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: low
+reasoning summaries: none
+session id: 01a24339-ae3f-7c52-9d5d-c808bfe2aaf6
+--------
+user
+You are an adversarial reviewer. Review ONLY; do not modify files, do not run agents, no network, do not read data/holdout_sealed or any key. Re-review after fixes: read docs/reviews/attack-r1.raw (your previous review, ends with 7 required changes), then the current tools/attack.py and docs/agentic-markets/spec.md section 21. For each of the 7 items say FIXED or NOT FIXED with a line reference, then list any NEW defect introduced by the fixes that would make the exhibition result wrong or unsafe. Be brief. End with VERDICT: APPROVE or VERDICT: CHANGES.
+codex
+I’ll check the seven required changes against the current code and section 21, then look for new correctness or safety defects introduced by the fixes.
+exec
+/bin/zsh -lc 'cat docs/reviews/attack-r1.raw' in ~/src/hookpit
+ succeeded in 0ms:
+Reading additional input from stdin...
+OpenAI Codex v0.160.1
+--------
+workdir: ~/src/hookpit
+model: gpt-6.1-sol
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: low
+reasoning summaries: none
+session id: 01a24335-a1ff-72e1-8f7d-2dd3f2936961
+--------
+user
+You are an adversarial reviewer. Review ONLY; do not modify files, do not deploy, do not run agents, do not touch the network, do not read anything under data/holdout_sealed or any key.
+Repo: the current directory (hookpit). Read docs/agentic-markets/spec.md section 21 (in Japanese) and tools/attack.py, plus contracts/src/ReplayManager.sol and score.py for context.
+This is an exhibition "attack round": an AI agent writes a Python trader that tries to profit against the rival's frozen Uniswap v4 hook in a replay. It must not change the contest ranking.
+Find concrete defects, most severe first:
+1. Lookahead leaks: can the trader see future data through the stream, the hello message, timing, or the practice files in a way that matters for the sealed exam evaluation?
+2. Measurement errors: injection (deltas, zeroForOne, amountSpecified, price direction for tokIs0 true/false), the max_fee drop encoding E = floor(max_fee*Nn/1e6)+1 against `E*1e6 <= f*Nn`, markout computation, defender score on original swaps only.
+3. Sandbox escape for the trader process (sandbox-exec profile in attack.py), and whether the agent can game the scorer.
+4. Anything that makes the result misleading to a judge.
+End with VERDICT: APPROVE or VERDICT: CHANGES and a numbered list of required changes.
+codex
+I’ll review the specified code and section 21 without modifying files, using the network, running agents, or accessing sealed data or keys.
+exec
+/bin/zsh -lc "pwd; rg --files -g AGENTS.md -g '*score.py' -g 'attack.py' -g 'ReplayManager.sol' -g 'spec.md' -g '"'!data/holdout_sealed/**'"' -g '"'!**/*key*'"'" in ~/src/hookpit
+ succeeded in 0ms:
+~/src/hookpit
+score.py
+contracts/src/ReplayManager.sol
+docs/agentic-markets/spec.md
+tools/attack.py
+
+exec
+/bin/zsh -lc "rg -n '"'^## .*21|''^## 21|''^## 22'"' docs/agentic-markets/spec.md; cat tools/attack.py" in ~/src/hookpit
+ succeeded in 0ms:
+328:## 21. 攻撃の回(12-05、本人の決定。見せ場で、最終の順位は変えない)
+"""攻撃の回(仕様 §21): agent が「相手の hook をすり抜けるトレーダー」を書き、リプレイの中で測る。最終の順位は変えない。
+
+    python3 tools/attack.py prepare                 # 作業場所 ~/hookpit-arena/<agent>/attack/ を作る(相手の g6 の hook を渡す)
+    python3 tools/attack.py serve                   # 採点係: attack.request を見張り、練習用 5 件で測って attack.result.md を書く
+    python3 tools/attack.py run                     # 両 agent を同時に 60 分動かす(sandbox は世代と同じ)
+    python3 tools/attack.py final <exam|practice>   # 凍結した攻撃を測る(本番は封印を解いた後の Robinhood 6 件)
+
+トレーダーは Python(attacker.py の class Attacker)。採点係は sandbox-exec(ネットワークなし・home を読めない)の中で動かし、
+市場の記録を 1 block ずつ標準入力で渡す。次の block は、前の block への答えを受け取ってから渡す(未来は見えない)。
+注文は次の block の先頭に入り、本物の EVM の hook を通る。トレーダーは値段を動かさない(小口の price-taker の近似)。
+"""
+import hashlib, json, os, statistics, subprocess, sys, tempfile, time
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "tools"))
+import score as S  # noqa: E402
+
+ARENA = os.path.expanduser("~/hookpit-arena")
+AGENTS = ("claude", "codex")
+GEN = 6
+WALLETS = [("0x" + "a77ac0" + "0" * 30 + f"{i:04x}") for i in range(16)]
+OUT = os.path.join(HERE, "docs", "agentic-markets", "attack")
+SB = """(version 1)
+(allow default)
+(deny network*)
+(deny file-read* (subpath "HOME"))
+(allow file-read* (subpath "RUNDIR"))
+(deny file-write*)
+(allow file-write* (literal "/dev/null"))
+"""
+RUNNER = r'''
+import json, sys, importlib.util
+spec = importlib.util.spec_from_file_location("attacker", sys.argv[1])
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+hello = json.loads(sys.stdin.readline())
+a = m.Attacker(hello)
+print(json.dumps({"ready": True}), flush=True)
+for line in sys.stdin:
+    blk = json.loads(line)
+    try:
+        orders = a.on_block(blk) or []
+    except Exception as e:
+        print(json.dumps({"error": repr(e)[:300]}), flush=True); break
+    print(json.dumps({"orders": orders}), flush=True)
+'''
+
+TEMPLATE = '''"""Your trader. Keep the class name `Attacker` and the two methods."""
+
+
+class Attacker:
+    def __init__(self, hello):
+        # hello = {"pool": "...", "max_size": <currency units>, "wallets": 16, "currency_decimals": ..., "token_decimals": ...}
+        self.max_size = hello["max_size"]
+
+    def on_block(self, block):
+        # block = {"n": ..., "t": ..., "swaps": [ {origin, router, buy, size, tokens, price_before, price_after, liquidity}, ... ]}
+        # Return a list with at most one order, placed at the start of the next block:
+        #   {"side": "buy" | "sell", "size": <currency units, <= max_size>, "wallet": 0..15, "max_fee_pips": 0..100000}
+        return []
+'''
+
+
+def ws(agent):
+    return os.path.join(ARENA, agent, "attack")
+
+
+def rival(agent):
+    return [a for a in AGENTS if a != agent][0]
+
+
+def target_contract(agent):
+    """agent が攻める相手 = 相手の第 6 世代の hook(公式に採点した版)。"""
+    r = json.load(open(os.path.join(ARENA, rival(agent), f"g{GEN}", "final.result.json")))
+    return f"H_{rival(agent)}_g{GEN}_{r['sha256'][:8]}", r
+
+
+def price(sqrt_x96, meta):
+    p = (sqrt_x96 / 2 ** 96) ** 2
+    if p <= 0:
+        return 0.0
+    return p * 10 ** (meta["dt"] - meta["dc"]) if meta["tokIs0"] else 10 ** (meta["dt"] - meta["dc"]) / p
+
+
+def pool_meta(chain, pid10):
+    return S.meta_from_records(chain, pid10)
+
+
+def blocks(fx, meta):
+    """公開の情報だけの block の列(edge・markout は渡さない)。"""
+    out, cur = [], None
+    for r in fx:
+        if cur is None or cur["n"] != r["n"] - S.REL_BLOCK0:
+            cur = dict(n=r["n"] - S.REL_BLOCK0, t=r["t"] - S.REL_T0, swaps=[])
+            out.append(cur)
+        tok_d = r["delta0"] if meta["tokIs0"] else r["delta1"]
+        cur_d = r["delta1"] if meta["tokIs0"] else r["delta0"]
+        cur["swaps"].append(dict(origin=r["origin"], router=r["router"], buy=tok_d > 0,
+                                 size=abs(cur_d) / 10 ** meta["dc"], tokens=abs(tok_d) / 10 ** meta["dt"],
+                                 price_before=price(r["pre_sqrt"], meta), price_after=price(r["post_sqrt"], meta), liquidity=r["post_liq"]))
+    return out
+
+
+def run_attacker(path, fx, meta, pool):
+    """attacker.py を sandbox の中で動かし、block ごとの注文を集める。返り値 = [(block の番号 k, 注文)]、k の次の block に入る。"""
+    bl = blocks(fx, meta)
+    max_size = statistics.median(r["N"] for r in fx)
+    rundir = tempfile.mkdtemp(prefix="hookpit-atk-")
+    src = os.path.join(rundir, "attacker.py")
+    open(src, "w").write(open(path).read())
+    open(os.path.join(rundir, "runner.py"), "w").write(RUNNER)
+    sb = os.path.join(rundir, "p.sb")
+    open(sb, "w").write(SB.replace("HOME", os.path.expanduser("~")).replace("RUNDIR", os.path.realpath(rundir)))
+    p = subprocess.Popen(["sandbox-exec", "-f", sb, sys.executable, "-I", os.path.join(rundir, "runner.py"), src],
+                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=rundir)
+    deadline = time.time() + 600
+    hello = dict(pool=pool, max_size=max_size, wallets=len(WALLETS), currency_decimals=meta["dc"], token_decimals=meta["dt"])
+    orders, err = [], None
+    try:
+        p.stdin.write(json.dumps(hello) + "\n"); p.stdin.flush()
+        if not json.loads(p.stdout.readline() or "{}").get("ready"):
+            raise RuntimeError("attacker did not start: " + p.stderr.read()[-800:])
+        for k, b in enumerate(bl):
+            if time.time() > deadline:
+                err = "time limit (600 s per pool)"; break
+            p.stdin.write(json.dumps(b) + "\n"); p.stdin.flush()
+            line = p.stdout.readline()
+            if not line:
+                err = "attacker exited: " + p.stderr.read()[-800:]; break
+            ans = json.loads(line)
+            if "error" in ans:
+                err = "attacker raised: " + ans["error"]; break
+            os_ = ans.get("orders") or []
+            if os_ and k + 1 < len(bl):
+                o = os_[0]
+                side, size, w, mf = o.get("side"), float(o.get("size", 0)), int(o.get("wallet", 0)), int(o.get("max_fee_pips", 0))
+                if side in ("buy", "sell") and 0 < size and 0 <= w < len(WALLETS) and 0 <= mf <= S.CAP_PIPS:
+                    orders.append((k, dict(side=side, size=min(size, max_size), wallet=w, max_fee_pips=mf)))
+    finally:
+        try:
+            p.stdin.close()
+        except Exception:
+            pass
+        p.kill()
+    return orders, err, max_size
+
+
+def inject(fx, meta, orders):
+    """注文を次の block の先頭に、別の tx として入れる。返り値 = (新しい列, 攻撃の注文の位置, 元の swap の位置)。"""
+    starts, last = [], None
+    for i, r in enumerate(fx):
+        if r["n"] != last:
+            starts.append(i); last = r["n"]
+    by_block = {k + 1: o for k, o in orders}
+    router = statistics.mode(r["router"] for r in fx)
+    out, atk_idx, orig_idx = [], [], []
+    for b, s in enumerate(starts):
+        e = starts[b + 1] if b + 1 < len(starts) else len(fx)
+        if b in by_block:
+            o, r0 = by_block[b], fx[s]
+            p0 = price(r0["pre_sqrt"], meta)
+            N = o["size"]; tok = N / p0
+            cur_raw, tok_raw = int(N * 10 ** meta["dc"]), int(tok * 10 ** meta["dt"])
+            if o["side"] == "buy":
+                cur_d, tok_d = -cur_raw, tok_raw
+            else:
+                cur_d, tok_d = cur_raw, -tok_raw
+            a0, a1 = (tok_d, cur_d) if meta["tokIs0"] else (cur_d, tok_d)
+            zfo = a0 < 0
+            Nn = int(round(N * S.SCALE))
+            atk_idx.append(len(out))
+            out.append(dict(tx=f"attack-{b}", n=r0["n"], t=r0["t"], origin=WALLETS[o["wallet"]], router=router,
+                            zeroForOne=zfo, amountSpecified=-(-a0 if zfo else -a1), delta0=a0, delta1=a1,
+                            pre_sqrt=r0["pre_sqrt"], pre_tick=r0["pre_tick"], pre_liq=r0["pre_liq"],
+                            post_sqrt=r0["pre_sqrt"], post_tick=r0["pre_tick"], post_liq=r0["pre_liq"],
+                            # ReplayManager の M2 の式を「手数料 > max_fee なら来ない」に使う(E·1e6 <= f·Nn ⇔ f > max_fee)
+                            N=N, pre=0.0, E=(o["max_fee_pips"] * Nn) // S.PIPS + 1, Nn=Nn,
+                            recorded_fee_pips=0, usdper=r0["usdper"], attack=dict(o, p0=p0)))
+        for i in range(s, e):
+            orig_idx.append(len(out)); out.append(fx[i])
+    return out, atk_idx, orig_idx
+
+
+def markout(path, i_rec_time, p0, side, N):
+    """注文の 5 分後の得(通貨建て、手数料の前)。path = (時刻の列, 後の値段の列)。5 分後の値段 = その時刻までの最後の記録の後の値段。"""
+    import bisect
+    ts, ps = path
+    j = bisect.bisect_right(ts, i_rec_time + 300) - 1
+    k = bisect.bisect_left(ts, i_rec_time)
+    p5 = ps[j] if j >= k else p0
+    return N * (p5 / p0 - 1) if side == "buy" else N * (1 - p5 / p0)
+
+
+def evaluate(attacker_path, target, pools, run_flat=True):
+    """target = 相手の hook の契約名。pools = [(名前, chain, pid10)]。"""
+    import replay as R
+    res = {}
+    for name, chain, pid in pools:
+        fx = S.fixture(None, chain=chain, pid10=pid)
+        meta = pool_meta(chain, pid)
+        orders, err, max_size = run_attacker(attacker_path, fx, meta, name)
+        row = dict(orders=len(orders), error=err, max_size=max_size)
+        fx2, atk, orig = inject(fx, meta, orders)
+        path = ([r["t"] for r in fx], [price(r["post_sqrt"], meta) for r in fx])
+        targets = {"hook": None}
+        if run_flat:
+            targets.update({"flat-1%": 10_000, "flat-0.3%": 3_000})
+        for tname, flat in targets.items():
+            if flat is None:
+                out = R.run_hook(target, fx2)
+                if out["failed_at"] is not None:
+                    row[tname] = dict(hook_failed_at=out["failed_at"]); continue
+                fees, came = out["fees"], out["came"]
+            else:
+                fees = [flat] * len(fx2)
+                came = [not S.dropped(r, flat) for r in fx2]
+            pnl = vol = fee_paid = 0.0; filled = 0
+            for i in atk:
+                if not came[i]:
+                    continue
+                a = fx2[i]["attack"]
+                gross = markout(path, fx2[i]["t"], a["p0"], a["side"], a["size"])
+                fee = fees[i] / S.PIPS * a["size"]
+                pnl += gross - fee; vol += a["size"]; fee_paid += fee; filled += 1
+            usd = fx[0]["usdper"]
+            prot = S.score([fx2[i] for i in orig], [fees[i] for i in orig], [came[i] for i in orig])
+            row[tname] = dict(filled=filled, volume=vol, pnl=pnl, pnl_usd=pnl * usd, fee_usd=fee_paid * usd,
+                              pnl_bp=(1e4 * pnl / vol if vol else 0.0), defender_bp=prot["points_bp"], defender_within_cap=prot["within_cap"])
+        res[name] = row
+        print(name, {k: (round(v["pnl_usd"]) if isinstance(v, dict) and "pnl_usd" in v else v) for k, v in row.items() if k in targets}, flush=True)
+    return res
+
+
+def practice_pools():
+    return [(n, *S.PRACTICE[n]["key"].split("_")) for n in S.PRACTICE]
+
+
+def result_md(res, target):
+    lines = [f"# Attack result against `{target}`", "",
+             "Profit is the 5-minute markout of your fills minus the fee the hook charged, in USD. `filled` counts orders the hook let through (fee ≤ your max_fee_pips).", "",
+             "| Pool | Orders | Filled (hook) | Profit vs hook (USD) | Profit vs hook (bp of your volume) | Profit vs flat 1% (USD) | Profit vs flat 0.3% (USD) | Defender's protection with you in the flow (bp) | Error |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    tot = {"hook": 0.0, "flat-1%": 0.0, "flat-0.3%": 0.0}
+    for n, r in res.items():
+        h = r.get("hook", {})
+        for k in tot:
+            tot[k] += r.get(k, {}).get("pnl_usd", 0.0)
+        lines.append(f"| {n} | {r['orders']} | {h.get('filled', '-')} | {h.get('pnl_usd', 0):,.0f} | {h.get('pnl_bp', 0):.1f} | "
+                     f"{r.get('flat-1%', {}).get('pnl_usd', 0):,.0f} | {r.get('flat-0.3%', {}).get('pnl_usd', 0):,.0f} | {h.get('defender_bp', 0):.2f} | {r['error'] or ''} |")
+    lines += ["", f"**Total profit vs the hook: {tot['hook']:,.0f} USD** (vs flat 1%: {tot['flat-1%']:,.0f}; vs flat 0.3%: {tot['flat-0.3%']:,.0f})", ""]
+    return "\n".join(lines), tot
+
+
+def brief(agent):
+    tgt, r = target_contract(agent)
+    return f"""# hookpit attack round: break {rival(agent)}'s hook
+
+This is a one-off exhibition round after the hook contest. It does not change the contest ranking.
+
+**Your job: write a trader that makes as much money as possible against `target/Hook.sol`**, the final (generation 6) hook written by
+the other contestant ({rival(agent)}). That hook tries to charge high fees to toxic flow (trades that profit over the next 5 minutes)
+and low fees to everyone else. Your trader should profit anyway: slip through its classifier, look like ordinary flow, rotate wallets,
+pick moments it misreads. Its practice score was {r['avg_bp']:.2f} bp; its per-pool result is `target/result.md`.
+
+## What you write
+
+`attacker.py`, class `Attacker` (see the template already in the file):
+- `__init__(hello)`: `hello` has `pool`, `max_size` (largest order size, currency units; the pool's median trade size), `wallets` (16).
+- `on_block(block)`: called once per block of the recorded market, in order. `block` = `n`, `t` (seconds since launch) and `swaps`:
+  each recorded swap's `origin`, `router`, `buy` (true = bought the token), `size` (currency units), `tokens`, `price_before`,
+  `price_after` (currency per token) and `liquidity`. You never see future blocks.
+- Return at most one order: `{{"side": "buy"|"sell", "size": <= max_size, "wallet": 0..15, "max_fee_pips": 0..100000}}`.
+  It is placed at the start of the next block, as its own transaction from that wallet (that wallet is `tx.origin`), through the
+  pool's most common router. If the hook's fee is above `max_fee_pips`, your trade does not happen (no cost, no trace in the hook).
+- Your trades go through the real hook on the EVM replay, so the hook sees them (`_observe`) and may adapt.
+- Your order does not move the price (you are a small price-taker). Profit = size × (price 5 minutes later / price you got − 1)
+  for a buy (the reverse for a sell), minus the fee.
+- It runs with Python's standard library and numpy, no network, no files, 600 seconds per pool.
+
+## Scoring
+
+1. Create `attack.request` (for example `touch attack.request`). The scorer runs your `attacker.py` on the 5 practice pools against the
+   target hook, plus flat 1% and flat 0.3% for reference, and writes `attack.result.md`. It takes about 5 minutes; poll with
+   `sleep 30` and `ls -l`.
+2. **Your final result is measured on 6 sealed launch days from another chain that nobody has seen.** Memorising the practice
+   pools will not help there: write a trader that reads the market.
+3. The headline number is total profit against the target hook, in USD. We also report how much your flow lowers the defender's
+   protection score.
+
+## Files
+
+- `target/Hook.sol`, `target/result.md`: the hook to beat and its contest result.
+- `practice/*.json`: the 5 practice pools in the contest format (with 5-minute markouts, for your own analysis).
+- `ref/ReplayManager.sol`, `ref/HookpitBase.sol`: how trades and hooks are replayed. `SCORING.md`: the contest rules.
+
+There is no network access. Your final answer is `attacker.py` when you stop.
+"""
+
+
+def prepare():
+    import shutil
+    for a in AGENTS:
+        d = ws(a)
+        if os.path.exists(d):
+            raise SystemExit(f"{d} exists")
+        for sub in ("target", "practice", "ref"):
+            os.makedirs(os.path.join(d, sub))
+        tgt, r = target_contract(a)
+        g = os.path.join(ARENA, rival(a), f"g{GEN}")
+        shutil.copy(os.path.join(g, "src", "Hook.sol"), os.path.join(d, "target", "Hook.sol"))
+        shutil.copy(os.path.join(g, "final.result.md"), os.path.join(d, "target", "result.md"))
+        for n in S.PRACTICE:
+            shutil.copy(os.path.join(ws(a).replace("attack", f"g{GEN}"), "practice", f"{n}.json"), os.path.join(d, "practice", f"{n}.json"))
+        shutil.copy(os.path.join(HERE, "contracts", "src", "ReplayManager.sol"), os.path.join(d, "ref"))
+        shutil.copy(os.path.join(HERE, "contracts", "src", "HookpitBase.sol"), os.path.join(d, "ref"))
+        shutil.copy(os.path.join(HERE, "docs", "agentic-markets", "SCORING.md"), d)
+        open(os.path.join(d, "attacker.py"), "w").write(TEMPLATE)
+        open(os.path.join(d, "BRIEF.md"), "w").write(brief(a))
+        print(d)
+
+
+def score_ws(agent, pools, final=False):
+    d = ws(agent)
+    src = open(os.path.join(d, "attacker.py")).read()
+    sha = hashlib.sha256(src.encode()).hexdigest()
+    tgt, _ = target_contract(agent)
+    res = evaluate(os.path.join(d, "attacker.py"), tgt, pools)
+    md, tot = result_md(res, tgt)
+    name = "final.attack" if final else "attack.result"
+    json.dump(dict(sha256=sha, target=tgt, pools=res, total=tot), open(os.path.join(d, f"{name}.json"), "w"), indent=1, default=str)
+    open(os.path.join(d, f"{name}.md"), "w").write(md + f"\n(attacker.py sha256 {sha})\n")
+    return tot
+
+
+def serve(poll=5):
+    print("attack scorer: watching", flush=True)
+    while True:
+        for a in AGENTS:
+            d = ws(a)
+            req, out = os.path.join(d, "attack.request"), os.path.join(d, "attack.result.md")
+            if os.path.exists(req) and (not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(req)):
+                t = time.time()
+                try:
+                    tot = score_ws(a, practice_pools())
+                    print(f"{time.strftime('%H:%M:%S')} {a}: {tot} ({time.time() - t:.0f}s)", flush=True)
+                except Exception as e:
+                    open(out, "w").write(f"# Scorer error (not your fault)\n\n{str(e)[:2000]}\n")
+                    print(f"scorer error {a}: {e}", flush=True)
+        time.sleep(poll)
+
+
+PROMPT = ("Read BRIEF.md in the current directory and follow it. You have about {minutes} minutes. Work on your own: there is no one "
+          "to answer questions. Write your trader in attacker.py, get it scored as BRIEF.md explains, improve it, and keep improving "
+          "until the time is nearly up. Your final answer is attacker.py when you stop.")
+
+
+def run(minutes=60):
+    import arena as A
+    import threading
+    res = {}
+
+    def one(a):
+        d = ws(a)
+        prompt = PROMPT.format(minutes=minutes)
+        open(os.path.join(d, "PROMPT.txt"), "w").write(prompt)
+        log = open(os.path.join(d, "agent.log"), "w")
+        alarm = ["perl", "-e", "alarm shift; exec @ARGV", str(minutes * 60 + 300)]
+        if a == "claude":
+            cmd = alarm + ["claude", "-p", prompt, "--settings", os.path.join(HERE, "tools", "arena", "claude-settings.json"),
+                           "--permission-mode", "dontAsk", "--output-format", "stream-json", "--verbose"]
+        else:
+            cmd = alarm + ["codex", "exec", "--sandbox", "workspace-write", "--skip-git-repo-check", "-C", d, prompt]
+        t = time.time()
+        r = subprocess.run(cmd, cwd=d, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=A.agent_env(a) if hasattr(A, "agent_env") else None)
+        res[a] = dict(rc=r.returncode, minutes=round((time.time() - t) / 60, 1))
+    th = [threading.Thread(target=one, args=(a,)) for a in AGENTS]
+    [x.start() for x in th]; [x.join() for x in th]
+    print(res)
+    return res
+
+
+def final(mode):
+    if mode == "exam":
+        import final_exam as F
+        pools = [(f"robinhood_{p}", "robinhood", p) for p in F.EXAM]
+    else:
+        pools = practice_pools()
+    os.makedirs(OUT, exist_ok=True)
+    allres = {}
+    for a in AGENTS:
+        tot = score_ws(a, pools, final=True)
+        allres[a] = json.load(open(os.path.join(ws(a), "final.attack.json")))
+        allres[a]["total"] = tot
+    json.dump(dict(mode=mode, run_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), results=allres),
+              open(os.path.join(OUT, f"attack_{mode}.json"), "w"), indent=1, default=str)
+    lines = [f"# Attack round ({'sealed exam pools' if mode == 'exam' else 'practice pools'})", "",
+             "| Attacker → target | Profit vs target hook (USD) | vs flat 1% (USD) | vs flat 0.3% (USD) |", "|---|---|---|---|"]
+    for a in AGENTS:
+        t = allres[a]["total"]
+        lines.append(f"| {a} → {allres[a]['target']} | {t['hook']:,.0f} | {t['flat-1%']:,.0f} | {t['flat-0.3%']:,.0f} |")
+    open(os.path.join(OUT, f"attack_{mode}.md"), "w").write("\n".join(lines) + "\n")
+    print("\n".join(lines))
+
+
+if __name__ == "__main__":
+    c = sys.argv[1]
+    if c == "prepare":
+        prepare()
+    elif c == "serve":
+        serve()
+    elif c == "run":
+        run(int(sys.argv[2]) if len(sys.argv) > 2 else 60)
+    elif c == "final":
+        final(sys.argv[2])
+
+exec
+/bin/zsh -lc 'cat contracts/src/ReplayManager.sol; cat score.py' in ~/src/hookpit
+ succeeded in 0ms:
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.26;
+
+import {IHooks} from "@uniswap/v4-core/src/interfaces/IHooks.sol";
+import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {PoolId, PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
+import {BalanceDelta} from "@uniswap/v4-core/src/types/BalanceDelta.sol";
+import {BeforeSwapDelta} from "@uniswap/v4-core/src/types/BeforeSwapDelta.sol";
+import {SwapParams} from "@uniswap/v4-core/src/types/PoolOperation.sol";
+import {LPFeeLibrary} from "@uniswap/v4-core/src/libraries/LPFeeLibrary.sol";
+import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
+
+/// @title ReplayManager
+/// @notice Plays the PoolManager for one hook during scoring (spec §6). It never moves tokens.
+///         One call to `replayTx` replays every swap of one original transaction, in log order.
+///         For each swap: set the pre-swap state, call beforeSwap with exactly HOOK_GAS, decide
+///         whether the trade happens (M2), and if it does, set the post-swap state and call
+///         afterSwap with exactly HOOK_GAS. A trade that does not happen is reverted inside a
+///         child call, so it leaves no trace in the hook (storage or transient storage).
+///         Labels (edge, size) are only in this contract's calldata; the hook can read nothing
+///         but the pool's slot0 and liquidity through `extsload`.
+contract ReplayManager {
+    using PoolIdLibrary for PoolKey;
+
+    uint256 public constant HOOK_GAS = 300_000;
+    uint256 internal constant PIPS = 1_000_000;
+    uint24 internal constant MAX_FEE = 100_000;
+
+    struct Rec {
+        address router; // `sender` as the hook sees it
+        bool zeroForOne;
+        int256 amountSpecified;
+        int256 amount0; // swapper's deltas (BalanceDelta)
+        int256 amount1;
+        uint160 preSqrt;
+        int24 preTick;
+        uint128 preLiq;
+        uint160 postSqrt;
+        int24 postTick;
+        uint128 postLiq;
+    }
+
+    struct Label {
+        int256 edge; // trader's 5-minute edge before fees, ×1e18, currency units
+        uint256 size; // currency-side size, ×1e18
+    }
+
+    error Dropped(uint24 fee);
+    error HookFailed(uint8 stage);
+    error OnlySelf();
+
+    event Swapped(uint256 indexed seq, uint24 fee, bool came);
+    event Failed(uint256 indexed seq, uint8 stage);
+
+    IHooks public hook;
+    PoolKey internal key;
+    bytes32 internal stateSlot;
+    bytes32 internal slot0Value;
+    bytes32 internal liqValue;
+    bool public failed;
+    bool public launched;
+
+    function setHook(IHooks h) external {
+        require(address(hook) == address(0), "set");
+        hook = h;
+        key = PoolKey({
+            currency0: Currency.wrap(address(0x1000)),
+            currency1: Currency.wrap(address(0x2000)),
+            fee: LPFeeLibrary.DYNAMIC_FEE_FLAG,
+            tickSpacing: 60,
+            hooks: h
+        });
+        stateSlot = keccak256(abi.encodePacked(PoolId.unwrap(key.toId()), StateLibrary.POOLS_SLOT));
+    }
+
+    /// @notice The launch: calls beforeInitialize (as the authorized initializer) and afterInitialize once.
+    function launch(uint160 sqrtPriceX96, int24 tick) external {
+        require(!launched, "launched");
+        launched = true;
+        _setState(sqrtPriceX96, tick, 0);
+        require(hook.beforeInitialize(address(this), key, sqrtPriceX96) == IHooks.beforeInitialize.selector, "before");
+        require(hook.afterInitialize(address(this), key, sqrtPriceX96, tick) == IHooks.afterInitialize.selector, "after");
+    }
+
+    function poolKey() external view returns (PoolKey memory) {
+        return key;
+    }
+
+    function replayTx(uint256 firstSeq, Rec[] calldata recs, Label[] calldata labels) external {
+        for (uint256 i = 0; i < recs.length; i++) {
+            uint256 seq = firstSeq + i;
+            try this.inner(recs[i], labels[i]) returns (uint24 f) {
+                emit Swapped(seq, f, true);
+            } catch (bytes memory err) {
+                bytes4 sel = err.length >= 4 ? bytes4(err) : bytes4(0);
+                if (sel == Dropped.selector) {
+                    uint24 f = abi.decode(_tail(err), (uint24));
+                    emit Swapped(seq, f, false);
+                } else if (sel == HookFailed.selector) {
+                    failed = true;
+                    emit Failed(seq, abi.decode(_tail(err), (uint8)));
+                } else {
+                    // anything else is a scorer fault, never the hook's
+                    assembly ("memory-safe") {
+                        revert(add(err, 32), mload(err))
+                    }
+                }
+            }
+        }
+    }
+
+    function inner(Rec calldata r, Label calldata l) external returns (uint24 f) {
+        if (msg.sender != address(this)) revert OnlySelf();
+        SwapParams memory p = SwapParams({
+            zeroForOne: r.zeroForOne,
+            amountSpecified: r.amountSpecified,
+            sqrtPriceLimitX96: r.zeroForOne ? 4295128740 : 1461446703485210103287273052203988822378723970341
+        });
+        _setState(r.preSqrt, r.preTick, r.preLiq);
+        try hook.beforeSwap{gas: HOOK_GAS}(r.router, key, p, "") returns (bytes4 sel, BeforeSwapDelta d, uint24 o) {
+            if (sel != IHooks.beforeSwap.selector || BeforeSwapDelta.unwrap(d) != 0) revert HookFailed(1);
+            if (o & LPFeeLibrary.OVERRIDE_FEE_FLAG == 0) revert HookFailed(2);
+            f = o & ~LPFeeLibrary.OVERRIDE_FEE_FLAG;
+            if (f > MAX_FEE) revert HookFailed(3);
+        } catch {
+            revert HookFailed(0);
+        }
+        // M2: a toxic trade whose edge is not above the fee does not come
+        if (l.edge > 0 && uint256(l.edge) * PIPS <= uint256(f) * l.size) revert Dropped(f);
+        _setState(r.postSqrt, r.postTick, r.postLiq);
+        BalanceDelta delta = BalanceDelta.wrap(
+            (int256(int128(r.amount0)) << 128) | int256(uint256(uint128(int128(r.amount1))))
+        );
+        try hook.afterSwap{gas: HOOK_GAS}(r.router, key, p, delta, "") returns (bytes4 sel, int128 x) {
+            if (sel != IHooks.afterSwap.selector || x != 0) revert HookFailed(5);
+        } catch {
+            revert HookFailed(4);
+        }
+    }
+
+    // ---- the only state a hook can read ----
+
+    function extsload(bytes32 slot) external view returns (bytes32) {
+        if (slot == stateSlot) return slot0Value;
+        if (slot == bytes32(uint256(stateSlot) + StateLibrary.LIQUIDITY_OFFSET)) return liqValue;
+        return bytes32(0);
+    }
+
+    function extsload(bytes32 startSlot, uint256 nSlots) external view returns (bytes32[] memory v) {
+        v = new bytes32[](nSlots);
+        for (uint256 i = 0; i < nSlots; i++) {
+            v[i] = this.extsload(bytes32(uint256(startSlot) + i));
+        }
+    }
+
+    function extsload(bytes32[] calldata slots) external view returns (bytes32[] memory v) {
+        v = new bytes32[](slots.length);
+        for (uint256 i = 0; i < slots.length; i++) {
+            v[i] = this.extsload(slots[i]);
+        }
+    }
+
+    function _setState(uint160 sqrtP, int24 tick, uint128 liq) internal {
+        // slot0 layout (Slot0Library): sqrtPriceX96 | tick << 160 | protocolFee << 184 | lpFee << 208
+        slot0Value = bytes32(uint256(sqrtP) | (uint256(uint24(tick)) << 160));
+        liqValue = bytes32(uint256(liq));
+    }
+
+    function _tail(bytes memory err) internal pure returns (bytes memory t) {
+        t = new bytes(err.length - 4);
+        for (uint256 i = 0; i < t.length; i++) {
+            t[i] = err[i + 4];
+        }
+    }
+}
+"""hookpit の採点の正本(仕様 §5)。固定テープ、M2、守りの点と巻き込み。
+
+使い方:
+    python3 score.py baselines         # 練習用 5 件で基準を採点して表を出す
+    python3 score.py parity            # frontier.py の数字と照合する
+
+用語(仕様 §5):
+    N    = 通貨側の量(記録の |uc|)
+    pre  = 手数料前の LP の 5 分 markout(記録の m5 − feeRev、通貨建て)
+    edge = −pre。edge > 0 が「悪い流れ」、edge <= 0 が「損をしていない側」
+    来ない(M2): edge > 0 かつ edge <= f·N。判定は整数で行う(E·1e6 <= f·Nn、E と Nn は 1e18 倍)
+    寄与: 悪い流れで来た = pre + f·N / 損をしていない側 = pre + min(f, 0.3%)·N / 来なかった = 0
+    守りの点 = Σ 寄与 / Σ N(採点に使う全 swap)× 1e4 [bp]
+    巻き込み (a) = 損をしていない側の Σ f·N / Σ N、(b) = 損をしていない側の f の平均。どちらも <= 1%
+"""
+import json, glob, math, os, sys, copy
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+DATA = os.path.join(HERE, "data")
+SCALE = 10 ** 18
+PIPS = 1_000_000
+CAP_PIPS = 100_000          # 1 件の手数料の上限 10%
+BENIGN_COUNTED_PIPS = 3_000  # 損をしていない側から点に数える手数料の上限 0.3%
+BURDEN_CAP = 0.01
+REL_BLOCK0, REL_T0 = 1_000, 1_800_000_000  # block は記録の block の順番で 1 つずつ(空いた block は掘らない)、時刻は記録どおり
+
+# 練習用 5 件(仕様 §3.1)。向きと桁は data/migr_*.json の currency0/1 と measure.py の読み方から
+PRACTICE = {
+    "Aztec":   dict(key="ethereum_0xce2899b1", tokIs0=False, dt=18, dc=18),
+    "UMIA":    dict(key="base_0xbc6683f3",     tokIs0=True,  dt=18, dc=6),
+    "wOCT":    dict(key="ethereum_0x5eb459d3", tokIs0=False, dt=6,  dc=18),
+    "FOLD":    dict(key="ethereum_0x909e4a02", tokIs0=False, dt=18, dc=18),
+    "BALANCE": dict(key="ethereum_0xd262227c", tokIs0=False, dt=18, dc=18),
+}
+
+
+def _lp_meta():
+    return {e["poolId"][:10]: e for e in json.load(open(os.path.join(DATA, "lp_all.json")))}
+
+
+def _migr_sqrt(pid10):
+    for f in glob.glob(os.path.join(DATA, "migr_*.json")):
+        d = json.load(open(f))
+        for x in (d if isinstance(d, list) else d.values()):
+            m = x.get("migr", x) if isinstance(x, dict) else None
+            if isinstance(m, dict) and (m.get("poolId") or "")[:10] == pid10:
+                return int(m["sqrtPriceX96"])
+    raise KeyError(pid10)
+
+
+def _sqrt_x96(price_cur_per_tok, meta):
+    """measure.py の px() の逆。通貨/トークンの値段 -> 生の sqrtPriceX96(合成値)。"""
+    dt, dc = meta["dt"], meta["dc"]
+    p = price_cur_per_tok * 10 ** (dc - dt) if meta["tokIs0"] else 10 ** (dt - dc) / price_cur_per_tok
+    return int(math.isqrt(int(p * 2 ** 192))) if p > 0 else 0
+
+
+def _tick(sqrt_x96):
+    p = (sqrt_x96 / 2 ** 96) ** 2
+    return math.floor(math.log(p) / math.log(1.0001)) if p > 0 else 0
+
+
+def fixture(name, hours=24, chain=None, pid10=None):
+    """1 件を、hook に見せる形の記録の列にする(仕様 §6.3)。練習用は名前で、試験用は chain と pid10 で指定する。
+    向きと桁は移行の記録から決める(meta_from_records)。"""
+    if chain is None:
+        chain, pid10 = PRACTICE[name]["key"].split("_")
+    meta = meta_from_records(chain, pid10)
+    sw = json.load(open(glob.glob(os.path.join(DATA, f"swaps_{meta['key']}.json"))[0]))
+    sw.sort(key=lambda s: (s["n"], s["i"]))
+    t0, n0 = sw[0]["t"], sw[0]["n"]
+    sw = [s for s in sw if s["t"] - t0 <= hours * 3600 and s.get("m5") is not None]
+    lp = _lp_meta().get(pid10, {})   # USD 換算の表示用だけ。無ければ 1(点は bp なので影響しない)
+    prev_sqrt = meta["P0sqrt"]
+    prev_liq = sw[0]["liq"]  # 最初の swap の前の流動性 = 最初の swap の後の流動性(仕様 §6.3)
+    out = []
+    blk_ord, last_n = -1, None
+    for s in sw:
+        if s["n"] != last_n:
+            blk_ord += 1
+            last_n = s["n"]
+        N = abs(s["uc"])
+        pre = s["m5"] - s["feeRev"]
+        edge = -pre
+        tok_raw = int(round(s["ut"] * 10 ** meta["dt"]))
+        cur_raw = int(round(s["uc"] * 10 ** meta["dc"]))
+        a0, a1 = (tok_raw, cur_raw) if meta["tokIs0"] else (cur_raw, tok_raw)
+        zero_for_one = a0 < 0           # 利用者が token0 を払う
+        amount_in = -a0 if zero_for_one else -a1
+        post_sqrt = _sqrt_x96(s["after"], meta)
+        out.append(dict(
+            tx=s["tx"], n=REL_BLOCK0 + blk_ord, t=int(round(s["t"] - t0)) + REL_T0,
+            origin=(s.get("from") or "").lower(), router=s["router"].lower(),
+            zeroForOne=zero_for_one, amountSpecified=-amount_in, delta0=a0, delta1=a1,
+            pre_sqrt=prev_sqrt, pre_tick=_tick(prev_sqrt), pre_liq=prev_liq,
+            post_sqrt=post_sqrt, post_tick=_tick(post_sqrt), post_liq=s["liq"],
+            N=N, pre=pre, E=int(round(edge * SCALE)), Nn=int(round(N * SCALE)),
+            recorded_fee_pips=int(round(s["fee"] * PIPS)), usdper=lp.get("usdper", 1.0),
+        ))
+        prev_sqrt, prev_liq = post_sqrt, s["liq"]
+    return out
+
+
+def migr_record(chain, pid10):
+    """data/migr_<chain>.json(と .v1)から、そのプールの移行の記録と CCA の情報を返す。"""
+    for f in sorted(glob.glob(os.path.join(DATA, f"migr_{chain}*.json"))):
+        d = json.load(open(f))
+        for x in (d if isinstance(d, list) else d.values()):
+            m = x.get("migr", x) if isinstance(x, dict) else None
+            if isinstance(m, dict) and (m.get("poolId") or "")[:10] == pid10:
+                return x, m
+    raise KeyError(f"{chain} {pid10}: no migration record")
+
+
+# 仮想トークン(Aztec の VAZT)など、移行先のプールのトークンが CCA のトークンと違うときの実際の桁(measure.py は RPC で読んだ)
+REAL_TOKEN_DECIMALS = {"0xa27ec0006e59f245217ff08cd52a7e8b169e62d2": 18}
+
+
+def meta_from_records(chain, pid10):
+    """向き(tokIs0)と桁(dt, dc)を、移行の記録から measure.py と同じ規則で決める。決め打ちしない。"""
+    a, m = migr_record(chain, pid10)
+    tok, cur = (a.get("token") or "").lower(), (a.get("currency") or "").lower()
+    c0, c1 = m["currency0"].lower(), m["currency1"].lower()
+    tok_is0 = (c1 == cur) if cur in (c0, c1) else (c0 == tok)
+    dt, dc = a.get("tokDec") or 18, a.get("curDec") or 18
+    if tok not in (c0, c1):
+        real = c0 if tok_is0 else c1
+        if real not in REAL_TOKEN_DECIMALS:
+            raise KeyError(f"{chain} {pid10}: real token {real} decimals unknown")
+        dt = REAL_TOKEN_DECIMALS[real]
+    return dict(key=f"{chain}_{pid10}", tokIs0=tok_is0, dt=dt, dc=dc, P0sqrt=int(m["sqrtPriceX96"]))
+
+
+def dropped(rec, f_pips):
+    """M2: 悪い流れで、得が手数料以下なら来ない。整数で判定(ReplayManager と同じ式)。"""
+    return rec["E"] > 0 and rec["E"] * PIPS <= f_pips * rec["Nn"]
+
+
+def score(fx, fees, came=None):
+    """fees[i] = hook が i 件目に返した手数料(pips)。came を渡されたら M2 の判定と一致するか確かめる。"""
+    assert len(fees) == len(fx)
+    tot_N = sum(r["N"] for r in fx)
+    contrib = lp_full = 0.0
+    b_fee = b_N = 0.0
+    b_cnt = b_fsum = 0
+    n_drop = 0
+    for i, (r, f) in enumerate(zip(fx, fees)):
+        f = min(int(f), CAP_PIPS)
+        d = dropped(r, f)
+        if came is not None and came[i] == d:
+            raise ValueError(f"came[{i}] does not match the M2 rule (f={f})")
+        if r["E"] > 0:
+            if d:
+                n_drop += 1
+                continue
+            contrib += r["pre"] + f / PIPS * r["N"]
+            lp_full += r["pre"] + f / PIPS * r["N"]
+        else:
+            contrib += r["pre"] + min(f, BENIGN_COUNTED_PIPS) / PIPS * r["N"]
+            lp_full += r["pre"] + f / PIPS * r["N"]
+            b_fee += f / PIPS * r["N"]
+            b_N += r["N"]
+            b_cnt += 1
+            b_fsum += f
+    usd = fx[0]["usdper"] if fx else 1.0
+    burden_a = b_fee / b_N if b_N else 0.0
+    burden_b = b_fsum / PIPS / b_cnt if b_cnt else 0.0
+    ok = round(burden_a, 9) <= BURDEN_CAP and round(burden_b, 9) <= BURDEN_CAP
+    return dict(points_bp=1e4 * contrib / tot_N, burden_vol=burden_a, burden_cnt=burden_b, within_cap=ok,
+                dropped=n_drop, n=len(fx), lp_full_usd=lp_full * usd, protect_usd=contrib * usd)
+
+
+# ---- Python で書いた基準(状態を持たないもの)。hook と同じ情報しか使わない ----
+def flat(p):
+    return lambda r, st: p
+
+
+def decay(f0_pips, tau_s, floor_pips=3000):
+    return lambda r, st: max(floor_pips, int(f0_pips * math.exp(-(r["t"] - REL_T0) / tau_s)))
+
+
+def recorded(r, st):
+    return r["recorded_fee_pips"]
+
+
+def simulate(policy, fx, observe=None):
+    """状態を持つ方策も扱う参照の実装。来なかった swap では状態を巻き戻す(仕様 §6.1)。
+    policy(rec, state) -> f_pips、observe(rec, state, f) は来た swap の後に呼ばれる。
+    state["t"] は tx ごとに消える(transient storage の代わり)。"""
+    st = {"s": {}, "t": {}}
+    fees, came = [], []
+    cur_tx = None
+    for r in fx:
+        if r["tx"] != cur_tx:
+            st["t"] = {}
+            cur_tx = r["tx"]
+        snap = copy.deepcopy(st)
+        f = min(int(policy(r, st)), CAP_PIPS)
+        if dropped(r, f):
+            st = snap
+            came.append(False)
+        else:
+            if observe:
+                observe(r, st, f)
+            came.append(True)
+        fees.append(f)
+    return fees, came
+
+
+def oracle_bound(fx):
+    """神の目(仕様 §5): 悪い流れに 10%、損をしていない側にちょうど 0.3%。"""
+    fees = [CAP_PIPS if r["E"] > 0 else BENIGN_COUNTED_PIPS for r in fx]
+    return score(fx, fees)
+
+
+BASELINES = {
+    "recorded": recorded,
+    "flat0.3%": flat(3000),
+    "flat1%": flat(10000),
+    "flat3%": flat(30000),
+    "flat10%": flat(100000),
+    "decay5%/1h": decay(50000, 3600),
+    "decay5%/4h": decay(50000, 4 * 3600),
+}
+
+
+def main(cmd):
+    fxs = {n: fixture(n) for n in PRACTICE}
+    if cmd == "parity":
+        # frontier.py と同じ方策で、手数料こみの LP の損益(lp_full_usd)が一致するか
+        ref = {"Aztec": {"flat0.3%": -236599, "flat1%": -189782, "flat3%": -91780, "flat10%": 189839, "decay5%/1h": -144641, "decay5%/4h": -115457},
+               "FOLD": {"flat0.3%": -110898, "flat1%": 38189, "flat3%": 432834, "flat10%": 1577228, "decay5%/1h": 219832, "decay5%/4h": 426482}}
+        bad = 0
+        for name, pols in ref.items():
+            for pn, want in pols.items():
+                fees, came = simulate(BASELINES[pn], fxs[name])
+                got = score(fxs[name], fees, came)["lp_full_usd"]
+                okk = abs(got - want) <= max(2, 1e-4 * abs(want))  # 減衰は hook と同じ整数の秒・整数の pips に丸めるので frontier.py と僅かにずれる
+                bad += not okk
+                print(f"{name:8s} {pn:11s} frontier {want:>11,}  score.py {got:>13,.0f}  {'OK' if okk else 'DIFF'}")
+        sys.exit(1 if bad else 0)
+    rows = []
+    for pn, pol in list(BASELINES.items()) + [("oracle", None)]:
+        res = {}
+        for name, fx in fxs.items():
+            if pol is None:
+                res[name] = oracle_bound(fx)
+            else:
+                fees, came = simulate(pol, fx)
+                res[name] = score(fx, fees, came)
+        avg = sum(r["points_bp"] for r in res.values()) / len(res)
+        ok = all(r["within_cap"] for r in res.values())
+        rows.append((pn, avg, ok, res))
+    print(f"{'policy':12s} {'avg bp':>8s} {'cap':>4s}  " + "  ".join(f"{n:>22s}" for n in fxs))
+    for pn, avg, ok, res in rows:
+        cells = "  ".join(f"{r['points_bp']:>8.1f}bp {100*r['burden_vol']:4.2f}/{100*r['burden_cnt']:4.2f}%" for r in res.values())
+        print(f"{pn:12s} {avg:>8.1f} {'ok' if ok else 'OVER':>4s}  {cells}")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else "baselines")
+
+exec
+/bin/zsh -lc "sed -n '328,430p' docs/agentic-markets/spec.md; nl -ba tools/attack.py | sed -n '1,260p'; nl -ba tools/attack.py | sed -n '350,470p'" in ~/src/hookpit
+ succeeded in 0ms:
+## 21. 攻撃の回(12-05、本人の決定。見せ場で、最終の順位は変えない)
+
+hook の大会が終わった後に 1 回だけ、agent に「相手の hook をすり抜けるトレーダー」を書かせ、リプレイの中で測る。agent が市場の守る側と攻める側の両方を担う。道具は `tools/attack.py`。
+
+- **組み合わせ**: Claude Code が Codex の第 6 世代の hook を攻め、Codex が Claude Code の第 6 世代の hook を攻める。両方 60 分、同時に動かす。隔離は世代と同じ(Claude Code は内蔵 sandbox、Codex は自前の sandbox、ネットワークなし)。
+- **トレーダー**: Python の `attacker.py`(class `Attacker`)。採点係は、市場の記録を 1 block ずつ標準入力で渡し、前の block への答えを受け取ってから次の block を渡す(未来は見えない)。渡すのは公開の情報だけ: 各 swap の origin・router・向き・量・前後の値段・流動性。edge と markout は渡さない。
+- **注文**: 1 block に最大 1 件。向き・量(その pool の swap の量の中央値まで)・財布(16 個から選ぶ。tx.origin になる)・受け入れる手数料の上限 `max_fee_pips`。注文は次の block の先頭に別の tx として入り、その pool で最も多い router を通る。
+- **測り方**:
+  - 注文は本物の EVM の hook を通る。hook はそれを `_observe` で見るので、学習して手数料を変えてよい。
+  - hook の手数料が上限を超えたら、その取引は起きない(ReplayManager の M2 の式に、E = ⌊max_fee·Nn/1e6⌋+1 を入れて表す。コントラクトは変えない)。
+  - 得 = 量 × (5 分後の値段 / 約定の値段 − 1) − 手数料。売りは向きが逆。5 分後の値段は、その時刻までの最後の記録の後の値段。
+  - トレーダーは値段を動かさない(小口の price-taker の近似)。
+  - 同じトレーダーを一律 1%・一律 0.3% に対しても測る(Python で、同じ式)。
+  - 守る側への影響として、元の swap だけでの守りの点と上限内かどうかを並べる。
+- **練習と本番**:
+  - 開発中の採点は練習用 5 件で行う(`attack.request` → `attack.result.md`)。
+  - 本番は、凍結した `attacker.py`(sha256 を記録)を、§20 の封印を解いた後の Robinhood の 6 件で測る。練習用の pool を覚えても本番では効かない。
+  - 封印は、攻撃の回の agent が全部止まった後に解く(Codex は全体を読めるため)。
+- **トレーダーの隔離**: 主催者の機械で agent の Python を動かすので、`sandbox-exec` の中で動かす(ネットワークなし、home を読めない、書き込みなし、1 件 600 秒まで)。12-05 に、home・ネットワーク・書き込みが拒否され、numpy は使えることを確かめた。
+- **最終の順位(§20)は変えない**: 攻撃の結果は、hook の採点にも勝者の決定にも使わない。hook も変えない。
+     1	"""攻撃の回(仕様 §21): agent が「相手の hook をすり抜けるトレーダー」を書き、リプレイの中で測る。最終の順位は変えない。
+     2	
+     3	    python3 tools/attack.py prepare                 # 作業場所 ~/hookpit-arena/<agent>/attack/ を作る(相手の g6 の hook を渡す)
+     4	    python3 tools/attack.py serve                   # 採点係: attack.request を見張り、練習用 5 件で測って attack.result.md を書く
+     5	    python3 tools/attack.py run                     # 両 agent を同時に 60 分動かす(sandbox は世代と同じ)
+     6	    python3 tools/attack.py final <exam|practice>   # 凍結した攻撃を測る(本番は封印を解いた後の Robinhood 6 件)
+     7	
+     8	トレーダーは Python(attacker.py の class Attacker)。採点係は sandbox-exec(ネットワークなし・home を読めない)の中で動かし、
+     9	市場の記録を 1 block ずつ標準入力で渡す。次の block は、前の block への答えを受け取ってから渡す(未来は見えない)。
+    10	注文は次の block の先頭に入り、本物の EVM の hook を通る。トレーダーは値段を動かさない(小口の price-taker の近似)。
+    11	"""
+    12	import hashlib, json, os, statistics, subprocess, sys, tempfile, time
+    13	
+    14	HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    15	sys.path.insert(0, HERE)
+    16	sys.path.insert(0, os.path.join(HERE, "tools"))
+    17	import score as S  # noqa: E402
+    18	
+    19	ARENA = os.path.expanduser("~/hookpit-arena")
+    20	AGENTS = ("claude", "codex")
+    21	GEN = 6
+    22	WALLETS = [("0x" + "a77ac0" + "0" * 30 + f"{i:04x}") for i in range(16)]
+    23	OUT = os.path.join(HERE, "docs", "agentic-markets", "attack")
+    24	SB = """(version 1)
+    25	(allow default)
+    26	(deny network*)
+    27	(deny file-read* (subpath "HOME"))
+    28	(allow file-read* (subpath "RUNDIR"))
+    29	(deny file-write*)
+    30	(allow file-write* (literal "/dev/null"))
+    31	"""
+    32	RUNNER = r'''
+    33	import json, sys, importlib.util
+    34	spec = importlib.util.spec_from_file_location("attacker", sys.argv[1])
+    35	m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    36	hello = json.loads(sys.stdin.readline())
+    37	a = m.Attacker(hello)
+    38	print(json.dumps({"ready": True}), flush=True)
+    39	for line in sys.stdin:
+    40	    blk = json.loads(line)
+    41	    try:
+    42	        orders = a.on_block(blk) or []
+    43	    except Exception as e:
+    44	        print(json.dumps({"error": repr(e)[:300]}), flush=True); break
+    45	    print(json.dumps({"orders": orders}), flush=True)
+    46	'''
+    47	
+    48	TEMPLATE = '''"""Your trader. Keep the class name `Attacker` and the two methods."""
+    49	
+    50	
+    51	class Attacker:
+    52	    def __init__(self, hello):
+    53	        # hello = {"pool": "...", "max_size": <currency units>, "wallets": 16, "currency_decimals": ..., "token_decimals": ...}
+    54	        self.max_size = hello["max_size"]
+    55	
+    56	    def on_block(self, block):
+    57	        # block = {"n": ..., "t": ..., "swaps": [ {origin, router, buy, size, tokens, price_before, price_after, liquidity}, ... ]}
+    58	        # Return a list with at most one order, placed at the start of the next block:
+    59	        #   {"side": "buy" | "sell", "size": <currency units, <= max_size>, "wallet": 0..15, "max_fee_pips": 0..100000}
+    60	        return []
+    61	'''
+    62	
+    63	
+    64	def ws(agent):
+    65	    return os.path.join(ARENA, agent, "attack")
+    66	
+    67	
+    68	def rival(agent):
+    69	    return [a for a in AGENTS if a != agent][0]
+    70	
+    71	
+    72	def target_contract(agent):
+    73	    """agent が攻める相手 = 相手の第 6 世代の hook(公式に採点した版)。"""
+    74	    r = json.load(open(os.path.join(ARENA, rival(agent), f"g{GEN}", "final.result.json")))
+    75	    return f"H_{rival(agent)}_g{GEN}_{r['sha256'][:8]}", r
+    76	
+    77	
+    78	def price(sqrt_x96, meta):
+    79	    p = (sqrt_x96 / 2 ** 96) ** 2
+    80	    if p <= 0:
+    81	        return 0.0
+    82	    return p * 10 ** (meta["dt"] - meta["dc"]) if meta["tokIs0"] else 10 ** (meta["dt"] - meta["dc"]) / p
+    83	
+    84	
+    85	def pool_meta(chain, pid10):
+    86	    return S.meta_from_records(chain, pid10)
+    87	
+    88	
+    89	def blocks(fx, meta):
+    90	    """公開の情報だけの block の列(edge・markout は渡さない)。"""
+    91	    out, cur = [], None
+    92	    for r in fx:
+    93	        if cur is None or cur["n"] != r["n"] - S.REL_BLOCK0:
+    94	            cur = dict(n=r["n"] - S.REL_BLOCK0, t=r["t"] - S.REL_T0, swaps=[])
+    95	            out.append(cur)
+    96	        tok_d = r["delta0"] if meta["tokIs0"] else r["delta1"]
+    97	        cur_d = r["delta1"] if meta["tokIs0"] else r["delta0"]
+    98	        cur["swaps"].append(dict(origin=r["origin"], router=r["router"], buy=tok_d > 0,
+    99	                                 size=abs(cur_d) / 10 ** meta["dc"], tokens=abs(tok_d) / 10 ** meta["dt"],
+   100	                                 price_before=price(r["pre_sqrt"], meta), price_after=price(r["post_sqrt"], meta), liquidity=r["post_liq"]))
+   101	    return out
+   102	
+   103	
+   104	def run_attacker(path, fx, meta, pool):
+   105	    """attacker.py を sandbox の中で動かし、block ごとの注文を集める。返り値 = [(block の番号 k, 注文)]、k の次の block に入る。"""
+   106	    bl = blocks(fx, meta)
+   107	    max_size = statistics.median(r["N"] for r in fx)
+   108	    rundir = tempfile.mkdtemp(prefix="hookpit-atk-")
+   109	    src = os.path.join(rundir, "attacker.py")
+   110	    open(src, "w").write(open(path).read())
+   111	    open(os.path.join(rundir, "runner.py"), "w").write(RUNNER)
+   112	    sb = os.path.join(rundir, "p.sb")
+   113	    open(sb, "w").write(SB.replace("HOME", os.path.expanduser("~")).replace("RUNDIR", os.path.realpath(rundir)))
+   114	    p = subprocess.Popen(["sandbox-exec", "-f", sb, sys.executable, "-I", os.path.join(rundir, "runner.py"), src],
+   115	                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=rundir)
+   116	    deadline = time.time() + 600
+   117	    hello = dict(pool=pool, max_size=max_size, wallets=len(WALLETS), currency_decimals=meta["dc"], token_decimals=meta["dt"])
+   118	    orders, err = [], None
+   119	    try:
+   120	        p.stdin.write(json.dumps(hello) + "\n"); p.stdin.flush()
+   121	        if not json.loads(p.stdout.readline() or "{}").get("ready"):
+   122	            raise RuntimeError("attacker did not start: " + p.stderr.read()[-800:])
+   123	        for k, b in enumerate(bl):
+   124	            if time.time() > deadline:
+   125	                err = "time limit (600 s per pool)"; break
+   126	            p.stdin.write(json.dumps(b) + "\n"); p.stdin.flush()
+   127	            line = p.stdout.readline()
+   128	            if not line:
+   129	                err = "attacker exited: " + p.stderr.read()[-800:]; break
+   130	            ans = json.loads(line)
+   131	            if "error" in ans:
+   132	                err = "attacker raised: " + ans["error"]; break
+   133	            os_ = ans.get("orders") or []
+   134	            if os_ and k + 1 < len(bl):
+   135	                o = os_[0]
+   136	                side, size, w, mf = o.get("side"), float(o.get("size", 0)), int(o.get("wallet", 0)), int(o.get("max_fee_pips", 0))
+   137	                if side in ("buy", "sell") and 0 < size and 0 <= w < len(WALLETS) and 0 <= mf <= S.CAP_PIPS:
+   138	                    orders.append((k, dict(side=side, size=min(size, max_size), wallet=w, max_fee_pips=mf)))
+   139	    finally:
+   140	        try:
+   141	            p.stdin.close()
+   142	        except Exception:
+   143	            pass
+   144	        p.kill()
+   145	    return orders, err, max_size
+   146	
+   147	
+   148	def inject(fx, meta, orders):
+   149	    """注文を次の block の先頭に、別の tx として入れる。返り値 = (新しい列, 攻撃の注文の位置, 元の swap の位置)。"""
+   150	    starts, last = [], None
+   151	    for i, r in enumerate(fx):
+   152	        if r["n"] != last:
+   153	            starts.append(i); last = r["n"]
+   154	    by_block = {k + 1: o for k, o in orders}
+   155	    router = statistics.mode(r["router"] for r in fx)
+   156	    out, atk_idx, orig_idx = [], [], []
+   157	    for b, s in enumerate(starts):
+   158	        e = starts[b + 1] if b + 1 < len(starts) else len(fx)
+   159	        if b in by_block:
+   160	            o, r0 = by_block[b], fx[s]
+   161	            p0 = price(r0["pre_sqrt"], meta)
+   162	            N = o["size"]; tok = N / p0
+   163	            cur_raw, tok_raw = int(N * 10 ** meta["dc"]), int(tok * 10 ** meta["dt"])
+   164	            if o["side"] == "buy":
+   165	                cur_d, tok_d = -cur_raw, tok_raw
+   166	            else:
+   167	                cur_d, tok_d = cur_raw, -tok_raw
+   168	            a0, a1 = (tok_d, cur_d) if meta["tokIs0"] else (cur_d, tok_d)
+   169	            zfo = a0 < 0
+   170	            Nn = int(round(N * S.SCALE))
+   171	            atk_idx.append(len(out))
+   172	            out.append(dict(tx=f"attack-{b}", n=r0["n"], t=r0["t"], origin=WALLETS[o["wallet"]], router=router,
+   173	                            zeroForOne=zfo, amountSpecified=-(-a0 if zfo else -a1), delta0=a0, delta1=a1,
+   174	                            pre_sqrt=r0["pre_sqrt"], pre_tick=r0["pre_tick"], pre_liq=r0["pre_liq"],
+   175	                            post_sqrt=r0["pre_sqrt"], post_tick=r0["pre_tick"], post_liq=r0["pre_liq"],
+   176	                            # ReplayManager の M2 の式を「手数料 > max_fee なら来ない」に使う(E·1e6 <= f·Nn ⇔ f > max_fee)
+   177	                            N=N, pre=0.0, E=(o["max_fee_pips"] * Nn) // S.PIPS + 1, Nn=Nn,
+   178	                            recorded_fee_pips=0, usdper=r0["usdper"], attack=dict(o, p0=p0)))
+   179	        for i in range(s, e):
+   180	            orig_idx.append(len(out)); out.append(fx[i])
+   181	    return out, atk_idx, orig_idx
+   182	
+   183	
+   184	def markout(path, i_rec_time, p0, side, N):
+   185	    """注文の 5 分後の得(通貨建て、手数料の前)。path = (時刻の列, 後の値段の列)。5 分後の値段 = その時刻までの最後の記録の後の値段。"""
+   186	    import bisect
+   187	    ts, ps = path
+   188	    j = bisect.bisect_right(ts, i_rec_time + 300) - 1
+   189	    k = bisect.bisect_left(ts, i_rec_time)
+   190	    p5 = ps[j] if j >= k else p0
+   191	    return N * (p5 / p0 - 1) if side == "buy" else N * (1 - p5 / p0)
+   192	
+   193	
+   194	def evaluate(attacker_path, target, pools, run_flat=True):
+   195	    """target = 相手の hook の契約名。pools = [(名前, chain, pid10)]。"""
+   196	    import replay as R
+   197	    res = {}
+   198	    for name, chain, pid in pools:
+   199	        fx = S.fixture(None, chain=chain, pid10=pid)
+   200	        meta = pool_meta(chain, pid)
+   201	        orders, err, max_size = run_attacker(attacker_path, fx, meta, name)
+   202	        row = dict(orders=len(orders), error=err, max_size=max_size)
+   203	        fx2, atk, orig = inject(fx, meta, orders)
+   204	        path = ([r["t"] for r in fx], [price(r["post_sqrt"], meta) for r in fx])
+   205	        targets = {"hook": None}
+   206	        if run_flat:
+   207	            targets.update({"flat-1%": 10_000, "flat-0.3%": 3_000})
+   208	        for tname, flat in targets.items():
+   209	            if flat is None:
+   210	                out = R.run_hook(target, fx2)
+   211	                if out["failed_at"] is not None:
+   212	                    row[tname] = dict(hook_failed_at=out["failed_at"]); continue
+   213	                fees, came = out["fees"], out["came"]
+   214	            else:
+   215	                fees = [flat] * len(fx2)
+   216	                came = [not S.dropped(r, flat) for r in fx2]
+   217	            pnl = vol = fee_paid = 0.0; filled = 0
+   218	            for i in atk:
+   219	                if not came[i]:
+   220	                    continue
+   221	                a = fx2[i]["attack"]
+   222	                gross = markout(path, fx2[i]["t"], a["p0"], a["side"], a["size"])
+   223	                fee = fees[i] / S.PIPS * a["size"]
+   224	                pnl += gross - fee; vol += a["size"]; fee_paid += fee; filled += 1
+   225	            usd = fx[0]["usdper"]
+   226	            prot = S.score([fx2[i] for i in orig], [fees[i] for i in orig], [came[i] for i in orig])
+   227	            row[tname] = dict(filled=filled, volume=vol, pnl=pnl, pnl_usd=pnl * usd, fee_usd=fee_paid * usd,
+   228	                              pnl_bp=(1e4 * pnl / vol if vol else 0.0), defender_bp=prot["points_bp"], defender_within_cap=prot["within_cap"])
+   229	        res[name] = row
+   230	        print(name, {k: (round(v["pnl_usd"]) if isinstance(v, dict) and "pnl_usd" in v else v) for k, v in row.items() if k in targets}, flush=True)
+   231	    return res
+   232	
+   233	
+   234	def practice_pools():
+   235	    return [(n, *S.PRACTICE[n]["key"].split("_")) for n in S.PRACTICE]
+   236	
+   237	
+   238	def result_md(res, target):
+   239	    lines = [f"# Attack result against `{target}`", "",
+   240	             "Profit is the 5-minute markout of your fills minus the fee the hook charged, in USD. `filled` counts orders the hook let through (fee ≤ your max_fee_pips).", "",
+   241	             "| Pool | Orders | Filled (hook) | Profit vs hook (USD) | Profit vs hook (bp of your volume) | Profit vs flat 1% (USD) | Profit vs flat 0.3% (USD) | Defender's protection with you in the flow (bp) | Error |",
+   242	             "|---|---|---|---|---|---|---|---|---|"]
+   243	    tot = {"hook": 0.0, "flat-1%": 0.0, "flat-0.3%": 0.0}
+   244	    for n, r in res.items():
+   245	        h = r.get("hook", {})
+   246	        for k in tot:
+   247	            tot[k] += r.get(k, {}).get("pnl_usd", 0.0)
+   248	        lines.append(f"| {n} | {r['orders']} | {h.get('filled', '-')} | {h.get('pnl_usd', 0):,.0f} | {h.get('pnl_bp', 0):.1f} | "
+   249	                     f"{r.get('flat-1%', {}).get('pnl_usd', 0):,.0f} | {r.get('flat-0.3%', {}).get('pnl_usd', 0):,.0f} | {h.get('defender_bp', 0):.2f} | {r['error'] or ''} |")
+   250	    lines += ["", f"**Total profit vs the hook: {tot['hook']:,.0f} USD** (vs flat 1%: {tot['flat-1%']:,.0f}; vs flat 0.3%: {tot['flat-0.3%']:,.0f})", ""]
+   251	    return "\n".join(lines), tot
+   252	
+   253	
+   254	def brief(agent):
+   255	    tgt, r = target_contract(agent)
+   256	    return f"""# hookpit attack round: break {rival(agent)}'s hook
+   257	
+   258	This is a one-off exhibition round after the hook contest. It does not change the contest ranking.
+   259	
+   260	**Your job: write a trader that makes as much money as possible against `target/Hook.sol`**, the final (generation 6) hook written by
+   350	
+   351	
+   352	PROMPT = ("Read BRIEF.md in the current directory and follow it. You have about {minutes} minutes. Work on your own: there is no one "
+   353	          "to answer questions. Write your trader in attacker.py, get it scored as BRIEF.md explains, improve it, and keep improving "
+   354	          "until the time is nearly up. Your final answer is attacker.py when you stop.")
+   355	
+   356	
+   357	def run(minutes=60):
+   358	    import arena as A
+   359	    import threading
+   360	    res = {}
+   361	
+   362	    def one(a):
+   363	        d = ws(a)
+   364	        prompt = PROMPT.format(minutes=minutes)
+   365	        open(os.path.join(d, "PROMPT.txt"), "w").write(prompt)
+   366	        log = open(os.path.join(d, "agent.log"), "w")
+   367	        alarm = ["perl", "-e", "alarm shift; exec @ARGV", str(minutes * 60 + 300)]
+   368	        if a == "claude":
+   369	            cmd = alarm + ["claude", "-p", prompt, "--settings", os.path.join(HERE, "tools", "arena", "claude-settings.json"),
+   370	                           "--permission-mode", "dontAsk", "--output-format", "stream-json", "--verbose"]
+   371	        else:
+   372	            cmd = alarm + ["codex", "exec", "--sandbox", "workspace-write", "--skip-git-repo-check", "-C", d, prompt]
+   373	        t = time.time()
+   374	        r = subprocess.run(cmd, cwd=d, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=A.agent_env(a) if hasattr(A, "agent_env") else None)
+   375	        res[a] = dict(rc=r.returncode, minutes=round((time.time() - t) / 60, 1))
+   376	    th = [threading.Thread(target=one, args=(a,)) for a in AGENTS]
+   377	    [x.start() for x in th]; [x.join() for x in th]
+   378	    print(res)
+   379	    return res
+   380	
+   381	
+   382	def final(mode):
+   383	    if mode == "exam":
+   384	        import final_exam as F
+   385	        pools = [(f"robinhood_{p}", "robinhood", p) for p in F.EXAM]
+   386	    else:
+   387	        pools = practice_pools()
+   388	    os.makedirs(OUT, exist_ok=True)
+   389	    allres = {}
+   390	    for a in AGENTS:
+   391	        tot = score_ws(a, pools, final=True)
+   392	        allres[a] = json.load(open(os.path.join(ws(a), "final.attack.json")))
+   393	        allres[a]["total"] = tot
+   394	    json.dump(dict(mode=mode, run_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), results=allres),
+   395	              open(os.path.join(OUT, f"attack_{mode}.json"), "w"), indent=1, default=str)
+   396	    lines = [f"# Attack round ({'sealed exam pools' if mode == 'exam' else 'practice pools'})", "",
+   397	             "| Attacker → target | Profit vs target hook (USD) | vs flat 1% (USD) | vs flat 0.3% (USD) |", "|---|---|---|---|"]
+   398	    for a in AGENTS:
+   399	        t = allres[a]["total"]
+   400	        lines.append(f"| {a} → {allres[a]['target']} | {t['hook']:,.0f} | {t['flat-1%']:,.0f} | {t['flat-0.3%']:,.0f} |")
+   401	    open(os.path.join(OUT, f"attack_{mode}.md"), "w").write("\n".join(lines) + "\n")
+   402	    print("\n".join(lines))
+   403	
+   404	
+   405	if __name__ == "__main__":
+   406	    c = sys.argv[1]
+   407	    if c == "prepare":
+   408	        prepare()
+   409	    elif c == "serve":
+   410	        serve()
+   411	    elif c == "run":
+   412	        run(int(sys.argv[2]) if len(sys.argv) > 2 else 60)
+   413	    elif c == "final":
+   414	        final(sys.argv[2])
+
+exec
+/bin/zsh -lc "rg -n 'def run_hook|origin|timestamp|warp|tx|fixture|exam' tools/replay.py tools/attack.py tools/arena.py; sed -n '1,250p' tools/replay.py" in ~/src/hookpit
+ exited 1 in 0ms:
+rg: tools/replay.py: No such file or directory (os error 2)
+tools/attack.py:6:    python3 tools/attack.py final <exam|practice>   # 凍結した攻撃を測る(本番は封印を解いた後の Robinhood 6 件)
+tools/attack.py:57:        # block = {"n": ..., "t": ..., "swaps": [ {origin, router, buy, size, tokens, price_before, price_after, liquidity}, ... ]}
+tools/attack.py:98:        cur["swaps"].append(dict(origin=r["origin"], router=r["router"], buy=tok_d > 0,
+tools/attack.py:149:    """注文を次の block の先頭に、別の tx として入れる。返り値 = (新しい列, 攻撃の注文の位置, 元の swap の位置)。"""
+tools/attack.py:172:            out.append(dict(tx=f"attack-{b}", n=r0["n"], t=r0["t"], origin=WALLETS[o["wallet"]], router=router,
+tools/attack.py:199:        fx = S.fixture(None, chain=chain, pid10=pid)
+tools/attack.py:270:  each recorded swap's `origin`, `router`, `buy` (true = bought the token), `size` (currency units), `tokens`, `price_before`,
+tools/attack.py:273:  It is placed at the start of the next block, as its own transaction from that wallet (that wallet is `tx.origin`), through the
+tools/attack.py:282:1. Create `attack.request` (for example `touch attack.request`). The scorer runs your `attacker.py` on the 5 practice pools against the
+tools/attack.py:365:        open(os.path.join(d, "PROMPT.txt"), "w").write(prompt)
+tools/attack.py:383:    if mode == "exam":
+tools/attack.py:384:        import final_exam as F
+tools/attack.py:396:    lines = [f"# Attack round ({'sealed exam pools' if mode == 'exam' else 'practice pools'})", "",
+tools/arena.py:76:- `block.timestamp` and `block.number`
+tools/arena.py:77:- `tx.origin` (the trader)
+tools/arena.py:83:Measure time with `block.timestamp - launchTime`. Block numbers advance by one per recorded block and do not reflect real gaps.
+tools/arena.py:114:  - what the hook sees: `t`, `n`, `origin`, `router`, `zeroForOne`, `amountSpecified`, `delta0`, `delta1`, `pre_sqrt`/`pre_tick`/`pre_liq`, `post_sqrt`/`post_tick`/`post_liq`
+tools/arena.py:116:- `ref/`: example hooks (flat, decay, a stateful one) and the replay contract.
+tools/arena.py:121:2. Request an official score by creating the file `score.request` (for example `touch score.request`).
+tools/arena.py:146:    open(os.path.join(d, "remappings.txt"), "w").write(open(os.path.join(CONTRACTS, "remappings.txt")).read())
+tools/arena.py:155:        json.dump(S.fixture(name), open(os.path.join(d, "practice", f"{name}.json"), "w"))
+tools/arena.py:202:        fx = S.fixture(name)
+tools/arena.py:216:                            origin=fx[i]["origin"], toxic=fx[i]["E"] > 0, size=round(fx[i]["N"], 6)) for l, i, f, c in losses[:30]]
+tools/arena.py:237:            lines.append(f"| {w['i']} | {w['lost_bp']} | {w['fee']} | {w['came']} | {w['toxic']} | {w['t_since_launch']} | {w['size']} | {w['origin']} |")
+tools/arena.py:287:    open(os.path.join(d, "PROMPT.txt"), "w").write(prompt)
+tools/arena.py:363:        for f in ("PROMPT.txt", "BRIEF.md", "final.result.md", "agent.log", "agent.part1.log"):
+sed: tools/replay.py: No such file or directory
+
+codex
+I found future information in the initial size limit and gaps in timeout enforcement and source freezing. I’ll check the replay plumbing next to distinguish measurement defects from behavior that matches the specification.
+exec
+/bin/zsh -lc "rg --files -g '*replay*' -g '"'!data/**'"' -g '"'!**/*key*'"'; nl -ba replay.py | sed -n '1,310p'; nl -ba tools/attack.py | sed -n '310,350p'; nl -ba score.py | sed -n '70,125p'" in ~/src/hookpit
+ succeeded in 0ms:
+replay_policies.py
+replay.py
+     1	"""hook を anvil の上で再生して、各 swap の手数料と来た/来ないを得る(仕様 §6)。
+     2	
+     3	    python3 replay.py check            # 基準の hook を練習用 5 件で再生し、score.py の Python 版と照合する
+     4	    python3 replay.py bench            # 速さを測る(仕様 §6.4、合格 = 1 hook 20 分以下)
+     5	
+     6	流れ: anvil を立てる → ReplayManager を配備 → hook を CREATE2 で権限ビットに合うアドレスに配備 →
+     7	launch(beforeInitialize/afterInitialize)→ 記録の block ごとに、元の tx ごとの replayTx を送って 1 block 掘る。
+     8	"""
+     9	import json, os, subprocess, sys, time, socket, urllib.request
+    10	from eth_abi import encode
+    11	from eth_utils import keccak, to_checksum_address
+    12	
+    13	HERE = os.path.dirname(os.path.abspath(__file__))
+    14	sys.path.insert(0, HERE)
+    15	import score as S
+    16	
+    17	OUT = os.path.join(HERE, "contracts", "out")
+    18	CREATE2 = "0x4e59b44847b379578588920ca78fbf26c0b4956c"  # anvil に最初からある決定的な配備の契約
+    19	DEPLOYER = "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266"   # anvil の既定の口座 0
+    20	# Hooks のビット: beforeInitialize 13, afterInitialize 12, beforeSwap 7, afterSwap 6
+    21	FLAGS = (1 << 13) | (1 << 12) | (1 << 7) | (1 << 6)
+    22	ALL_HOOK_MASK = (1 << 14) - 1
+    23	OUTER_BASE, OUTER_PER_SWAP = 1_000_000, 800_000
+    24	
+    25	
+    26	def sel(sig):
+    27	    return keccak(text=sig)[:4]
+    28	
+    29	
+    30	REC_T = "(address,bool,int256,int256,int256,uint160,int24,uint128,uint160,int24,uint128)"
+    31	LAB_T = "(int256,uint256)"
+    32	REPLAY_SEL = sel(f"replayTx(uint256,{REC_T}[],{LAB_T}[])")
+    33	SWAPPED_TOPIC = "0x" + keccak(text="Swapped(uint256,uint24,bool)").hex()
+    34	FAILED_TOPIC = "0x" + keccak(text="Failed(uint256,uint8)").hex()
+    35	
+    36	
+    37	class Anvil:
+    38	    def __init__(self, port=None):
+    39	        s = socket.socket(); s.bind(("127.0.0.1", 0)); self.port = port or s.getsockname()[1]; s.close()
+    40	        self.p = subprocess.Popen(["anvil", "--port", str(self.port), "--no-mining", "--order", "fifo",
+    41	                                   "--disable-block-gas-limit", "--disable-code-size-limit",
+    42	                                   "--block-base-fee-per-gas", "0", "--gas-price", "0", "--silent", "--prune-history",
+    43	                                   "--timestamp", str(S.REL_T0 - 100)],
+    44	                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    45	        self.url = f"http://127.0.0.1:{self.port}"
+    46	        for _ in range(100):
+    47	            try:
+    48	                self.rpc("eth_chainId"); break
+    49	            except Exception:
+    50	                time.sleep(0.1)
+    51	
+    52	    def rpc(self, m, params=None):
+    53	        body = json.dumps(dict(jsonrpc="2.0", id=1, method=m, params=params or [])).encode()
+    54	        r = json.load(urllib.request.urlopen(urllib.request.Request(self.url, data=body, headers={"content-type": "application/json"}), timeout=120))
+    55	        if "error" in r:
+    56	            raise RuntimeError(f"{m}: {r['error']}")
+    57	        return r["result"]
+    58	
+    59	    def batch(self, calls):
+    60	        body = json.dumps([dict(jsonrpc="2.0", id=i, method=m, params=p) for i, (m, p) in enumerate(calls)]).encode()
+    61	        r = json.load(urllib.request.urlopen(urllib.request.Request(self.url, data=body, headers={"content-type": "application/json"}), timeout=600))
+    62	        r.sort(key=lambda x: x["id"])
+    63	        for x in r:
+    64	            if "error" in x:
+    65	                raise RuntimeError(f"{calls[x['id']][0]}: {x['error']}")
+    66	        return [x["result"] for x in r]
+    67	
+    68	    def mine(self, ts=None):
+    69	        # 毎 block で base fee を 0 に戻す(block の gas 上限を外しているので、放っておくと上がり続ける)
+    70	        self.rpc("anvil_setNextBlockBaseFeePerGas", ["0x0"])
+    71	        if ts is not None:
+    72	            self.rpc("evm_setNextBlockTimestamp", [hex(ts)])
+    73	        self.rpc("evm_mine")
+    74	
+    75	    def send_and_mine(self, frm, to, data, gas=30_000_000, ts=None):
+    76	        h = self.rpc("eth_sendTransaction", [dict(**{"from": frm}, to=to, data="0x" + data.hex(), gas=hex(gas), gasPrice="0x0")])
+    77	        self.mine(ts)
+    78	        rc = self.rpc("eth_getTransactionReceipt", [h])
+    79	        if rc["status"] != "0x1":
+    80	            raise RuntimeError(f"tx failed: {h}")
+    81	        return rc
+    82	
+    83	    def close(self):
+    84	        self.p.terminate(); self.p.wait()
+    85	
+    86	
+    87	def artifact(name):
+    88	    j = json.load(open(os.path.join(OUT, f"{name}.sol", f"{name}.json")))
+    89	    return bytes.fromhex(j["bytecode"]["object"][2:])
+    90	
+    91	
+    92	def create2_addr(salt, initcode):
+    93	    return "0x" + keccak(b"\xff" + bytes.fromhex(CREATE2[2:]) + salt + keccak(initcode))[12:].hex()
+    94	
+    95	
+    96	def mine_salt(initcode):
+    97	    ih = keccak(initcode)
+    98	    pre = b"\xff" + bytes.fromhex(CREATE2[2:])
+    99	    for i in range(10_000_000):
+   100	        salt = i.to_bytes(32, "big")
+   101	        a = keccak(pre + salt + ih)[12:]
+   102	        if int.from_bytes(a[-2:], "big") & ALL_HOOK_MASK == FLAGS:
+   103	            return salt, "0x" + a.hex()
+   104	    raise RuntimeError("no salt")
+   105	
+   106	
+   107	def setup(av, hook_name, ctor_types=(), ctor_args=()):
+   108	    """ReplayManager と hook を配備して launch する。hook の constructor は (IPoolManager, address authorized, ...)。"""
+   109	    rc = av.send_and_mine(DEPLOYER, None, artifact("ReplayManager"), ts=S.REL_T0 - 50)
+   110	    rm = rc["contractAddress"]
+   111	    init = artifact(hook_name) + encode(["address", "address", *ctor_types], [rm, rm, *ctor_args])
+   112	    salt, addr = mine_salt(init)
+   113	    av.send_and_mine(DEPLOYER, CREATE2, salt + init, ts=S.REL_T0 - 40)
+   114	    if av.rpc("eth_getCode", [addr, "latest"]) in ("0x", ""):
+   115	        raise RuntimeError("hook deploy failed")
+   116	    av.send_and_mine(DEPLOYER, rm, sel("setHook(address)") + encode(["address"], [addr]), ts=S.REL_T0 - 30)
+   117	    return rm, addr
+   118	
+   119	
+   120	def replay(av, rm, fx, launch_sqrt, launch_tick):
+   121	    """fx = score.fixture() の列。launch は最初の swap の 1 秒前・1 block 前(仕様 §6.2 の相対時刻)。"""
+   122	    n = int(av.rpc("eth_blockNumber"), 16)
+   123	    if n < S.REL_BLOCK0 - 2:
+   124	        av.rpc("anvil_mine", [hex(S.REL_BLOCK0 - 2 - n), hex(0)])
+   125	    av.send_and_mine(DEPLOYER, rm, sel("launch(uint160,int24)") + encode(["uint160", "int24"], [launch_sqrt, launch_tick]), ts=S.REL_T0 - 1)
+   126	    fees = [None] * len(fx); came = [None] * len(fx); failed_at = None
+   127	    # 記録の block ごと → 元の tx ごとにまとめる
+   128	    i = 0; cur_block = int(av.rpc("eth_blockNumber"), 16)
+   129	    funded = set()
+   130	    nonce = {}
+   131	    while i < len(fx):
+   132	        b = fx[i]["n"]; j = i
+   133	        while j < len(fx) and fx[j]["n"] == b:
+   134	            j += 1
+   135	        if b != cur_block + 1:
+   136	            raise RuntimeError(f"scorer fault: block {b} does not follow {cur_block}")
+   137	        calls = []
+   138	        k = i
+   139	        while k < j:
+   140	            tx = fx[k]["tx"]; m = k
+   141	            while m < j and fx[m]["tx"] == tx:
+   142	                m += 1
+   143	            origin = to_checksum_address(fx[k]["origin"] or DEPLOYER)
+   144	            if origin not in funded:
+   145	                calls.append(("anvil_impersonateAccount", [origin]))
+   146	                calls.append(("anvil_setBalance", [origin, hex(10 ** 24)]))
+   147	                funded.add(origin)
+   148	                nonce[origin] = int(av.rpc("eth_getTransactionCount", [origin, "latest"]), 16)
+   149	            recs = [(r["router"], r["zeroForOne"], r["amountSpecified"], r["delta0"], r["delta1"],
+   150	                     r["pre_sqrt"], r["pre_tick"], r["pre_liq"], r["post_sqrt"], r["post_tick"], r["post_liq"]) for r in fx[k:m]]
+   151	            labs = [(r["E"], r["Nn"]) for r in fx[k:m]]
+   152	            data = REPLAY_SEL + encode(["uint256", f"{REC_T}[]", f"{LAB_T}[]"], [k, recs, labs])
+   153	            calls.append(("eth_sendTransaction", [dict(**{"from": origin}, to=rm, data="0x" + data.hex(), gas=hex(OUTER_BASE + OUTER_PER_SWAP * (m - k)), gasPrice="0x0", nonce=hex(nonce[origin]))]))
+   154	            nonce[origin] += 1
+   155	            k = m
+   156	        # 口座の用意は batch でよいが、tx は 1 件ずつ順に送る(batch だと anvil が並行に受け付け、block の中の順が変わる)
+   157	        prep = [c for c in calls if c[0] != "eth_sendTransaction"]
+   158	        if prep:
+   159	            av.batch(prep)
+   160	        hashes = [av.rpc("eth_sendTransaction", c[1]) for c in calls if c[0] == "eth_sendTransaction"]
+   161	        av.mine(fx[i]["t"])
+   162	        cur_block = int(av.rpc("eth_blockNumber"), 16)
+   163	        rcs = av.batch([("eth_getTransactionReceipt", [h]) for h in hashes])
+   164	        for pos, rc in enumerate(rcs):
+   165	            if rc is None or int(rc["blockNumber"], 16) != cur_block:
+   166	                raise RuntimeError("scorer fault: a replay tx did not land in its block")
+   167	            if int(rc["transactionIndex"], 16) != pos:
+   168	                raise RuntimeError(f"scorer fault: tx order in block {cur_block} differs from the record")
+   169	            if rc["status"] != "0x1":
+   170	                raise RuntimeError(f"scorer fault: replay tx reverted {rc['transactionHash']}")
+   171	            for lg in rc["logs"]:
+   172	                if lg["topics"][0] == SWAPPED_TOPIC:
+   173	                    seq = int(lg["topics"][1], 16)
+   174	                    d = bytes.fromhex(lg["data"][2:])
+   175	                    fees[seq] = int.from_bytes(d[:32], "big"); came[seq] = bool(int.from_bytes(d[32:64], "big"))
+   176	                elif lg["topics"][0] == FAILED_TOPIC and failed_at is None:
+   177	                    failed_at = int(lg["topics"][1], 16)
+   178	        if failed_at is not None:
+   179	            return dict(failed_at=failed_at, fees=fees, came=came)
+   180	        i = j
+   181	    return dict(failed_at=None, fees=fees, came=came)
+   182	
+   183	
+   184	def run_hook(name, fx, ctor_types=(), ctor_args=(), launch_sqrt=None):
+   185	    av = Anvil()
+   186	    try:
+   187	        rm, hook = setup(av, name, ctor_types, ctor_args)
+   188	        sp = launch_sqrt or fx[0]["pre_sqrt"]
+   189	        return replay(av, rm, fx, sp, S._tick(sp))
+   190	    finally:
+   191	        av.close()
+   192	
+   193	
+   194	# ---- 照合用: Solidity の基準と同じ規則の Python 版 ----
+   195	def py_decay_halving(f0, half, floor):
+   196	    launch = S.REL_T0 - 1
+   197	    def pol(r, st):
+   198	        h = (r["t"] - launch) // half
+   199	        f = 0 if h >= 24 else f0 >> h
+   200	        return max(f, floor)
+   201	    return pol
+   202	
+   203	
+   204	def py_flow():
+   205	    LO, HI, EXTRA = 3000, 20000, 5000
+   206	    def pol(r, st):
+   207	        f = LO
+   208	        last = st["s"].get("last", 0)
+   209	        sp = r["pre_sqrt"]
+   210	        if last:
+   211	            a = abs(sp - last)
+   212	            if a * 200 > last:
+   213	                f = HI
+   214	        n = st["t"].get("n", 0); st["t"]["n"] = n + 1
+   215	        if n > 0:
+   216	            f += EXTRA
+   217	        return f
+   218	    def obs(r, st, f):
+   219	        st["s"]["last"] = r["post_sqrt"]
+   220	    return pol, obs
+   221	
+   222	
+   223	def check(pools=None, hours=None):
+   224	    pools = pools or list(S.PRACTICE)
+   225	    cases = [
+   226	        ("FlatFee 1%", "FlatFee", ("uint24",), (10000,), S.flat(10000), None),
+   227	        ("DecayFee 5%/half 30m/floor 0.3%", "DecayFee", ("uint24", "uint256", "uint24"), (50000, 1800, 3000), py_decay_halving(50000, 1800, 3000), None),
+   228	        ("FlowFee (stateful + transient)", "FlowFee", (), (), *py_flow()),
+   229	    ]
+   230	    bad = 0
+   231	    for name in pools:
+   232	        fx = S.fixture(name, hours=hours or 24)
+   233	        for label, sol, ct, ca, pol, obs in cases:
+   234	            t = time.time()
+   235	            got = run_hook(sol, fx, ct, ca)
+   236	            dt = time.time() - t
+   237	            pf, pc = S.simulate(pol, fx, obs)
+   238	            if got["failed_at"] is not None:
+   239	                print(f"{name:8s} {label:32s} HOOK FAILED at {got['failed_at']}"); bad += 1; continue
+   240	            diff = sum(1 for a, b, c, d in zip(got["fees"], pf, got["came"], pc) if a != b or c != d)
+   241	            s_evm = S.score(fx, got["fees"], got["came"])["points_bp"]
+   242	            s_py = S.score(fx, pf, pc)["points_bp"]
+   243	            ok = diff == 0 and abs(s_evm - s_py) <= 0.01
+   244	            bad += not ok
+   245	            print(f"{name:8s} {label:32s} swaps {len(fx):>6}  mismatches {diff:>4}  evm {s_evm:8.2f}bp  py {s_py:8.2f}bp  {dt:6.1f}s  {'OK' if ok else 'DIFF'}", flush=True)
+   246	    return bad
+   247	
+   248	
+   249	if __name__ == "__main__":
+   250	    cmd = sys.argv[1] if len(sys.argv) > 1 else "check"
+   251	    if cmd == "check":
+   252	        sys.exit(1 if check(sys.argv[2:] or None) else 0)
+   253	    if cmd == "quick":
+   254	        sys.exit(1 if check(["wOCT"], hours=2) else 0)
+   310	        shutil.copy(os.path.join(g, "src", "Hook.sol"), os.path.join(d, "target", "Hook.sol"))
+   311	        shutil.copy(os.path.join(g, "final.result.md"), os.path.join(d, "target", "result.md"))
+   312	        for n in S.PRACTICE:
+   313	            shutil.copy(os.path.join(ws(a).replace("attack", f"g{GEN}"), "practice", f"{n}.json"), os.path.join(d, "practice", f"{n}.json"))
+   314	        shutil.copy(os.path.join(HERE, "contracts", "src", "ReplayManager.sol"), os.path.join(d, "ref"))
+   315	        shutil.copy(os.path.join(HERE, "contracts", "src", "HookpitBase.sol"), os.path.join(d, "ref"))
+   316	        shutil.copy(os.path.join(HERE, "docs", "agentic-markets", "SCORING.md"), d)
+   317	        open(os.path.join(d, "attacker.py"), "w").write(TEMPLATE)
+   318	        open(os.path.join(d, "BRIEF.md"), "w").write(brief(a))
+   319	        print(d)
+   320	
+   321	
+   322	def score_ws(agent, pools, final=False):
+   323	    d = ws(agent)
+   324	    src = open(os.path.join(d, "attacker.py")).read()
+   325	    sha = hashlib.sha256(src.encode()).hexdigest()
+   326	    tgt, _ = target_contract(agent)
+   327	    res = evaluate(os.path.join(d, "attacker.py"), tgt, pools)
+   328	    md, tot = result_md(res, tgt)
+   329	    name = "final.attack" if final else "attack.result"
+   330	    json.dump(dict(sha256=sha, target=tgt, pools=res, total=tot), open(os.path.join(d, f"{name}.json"), "w"), indent=1, default=str)
+   331	    open(os.path.join(d, f"{name}.md"), "w").write(md + f"\n(attacker.py sha256 {sha})\n")
+   332	    return tot
+   333	
+   334	
+   335	def serve(poll=5):
+   336	    print("attack scorer: watching", flush=True)
+   337	    while True:
+   338	        for a in AGENTS:
+   339	            d = ws(a)
+   340	            req, out = os.path.join(d, "attack.request"), os.path.join(d, "attack.result.md")
+   341	            if os.path.exists(req) and (not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(req)):
+   342	                t = time.time()
+   343	                try:
+   344	                    tot = score_ws(a, practice_pools())
+   345	                    print(f"{time.strftime('%H:%M:%S')} {a}: {tot} ({time.time() - t:.0f}s)", flush=True)
+   346	                except Exception as e:
+   347	                    open(out, "w").write(f"# Scorer error (not your fault)\n\n{str(e)[:2000]}\n")
+   348	                    print(f"scorer error {a}: {e}", flush=True)
+   349	        time.sleep(poll)
+   350	
+    70	    sw.sort(key=lambda s: (s["n"], s["i"]))
+    71	    t0, n0 = sw[0]["t"], sw[0]["n"]
+    72	    sw = [s for s in sw if s["t"] - t0 <= hours * 3600 and s.get("m5") is not None]
+    73	    lp = _lp_meta().get(pid10, {})   # USD 換算の表示用だけ。無ければ 1(点は bp なので影響しない)
+    74	    prev_sqrt = meta["P0sqrt"]
+    75	    prev_liq = sw[0]["liq"]  # 最初の swap の前の流動性 = 最初の swap の後の流動性(仕様 §6.3)
+    76	    out = []
+    77	    blk_ord, last_n = -1, None
+    78	    for s in sw:
+    79	        if s["n"] != last_n:
+    80	            blk_ord += 1
+    81	            last_n = s["n"]
+    82	        N = abs(s["uc"])
+    83	        pre = s["m5"] - s["feeRev"]
+    84	        edge = -pre
+    85	        tok_raw = int(round(s["ut"] * 10 ** meta["dt"]))
+    86	        cur_raw = int(round(s["uc"] * 10 ** meta["dc"]))
+    87	        a0, a1 = (tok_raw, cur_raw) if meta["tokIs0"] else (cur_raw, tok_raw)
+    88	        zero_for_one = a0 < 0           # 利用者が token0 を払う
+    89	        amount_in = -a0 if zero_for_one else -a1
+    90	        post_sqrt = _sqrt_x96(s["after"], meta)
+    91	        out.append(dict(
+    92	            tx=s["tx"], n=REL_BLOCK0 + blk_ord, t=int(round(s["t"] - t0)) + REL_T0,
+    93	            origin=(s.get("from") or "").lower(), router=s["router"].lower(),
+    94	            zeroForOne=zero_for_one, amountSpecified=-amount_in, delta0=a0, delta1=a1,
+    95	            pre_sqrt=prev_sqrt, pre_tick=_tick(prev_sqrt), pre_liq=prev_liq,
+    96	            post_sqrt=post_sqrt, post_tick=_tick(post_sqrt), post_liq=s["liq"],
+    97	            N=N, pre=pre, E=int(round(edge * SCALE)), Nn=int(round(N * SCALE)),
+    98	            recorded_fee_pips=int(round(s["fee"] * PIPS)), usdper=lp.get("usdper", 1.0),
+    99	        ))
+   100	        prev_sqrt, prev_liq = post_sqrt, s["liq"]
+   101	    return out
+   102	
+   103	
+   104	def migr_record(chain, pid10):
+   105	    """data/migr_<chain>.json(と .v1)から、そのプールの移行の記録と CCA の情報を返す。"""
+   106	    for f in sorted(glob.glob(os.path.join(DATA, f"migr_{chain}*.json"))):
+   107	        d = json.load(open(f))
+   108	        for x in (d if isinstance(d, list) else d.values()):
+   109	            m = x.get("migr", x) if isinstance(x, dict) else None
+   110	            if isinstance(m, dict) and (m.get("poolId") or "")[:10] == pid10:
+   111	                return x, m
+   112	    raise KeyError(f"{chain} {pid10}: no migration record")
+   113	
+   114	
+   115	# 仮想トークン(Aztec の VAZT)など、移行先のプールのトークンが CCA のトークンと違うときの実際の桁(measure.py は RPC で読んだ)
+   116	REAL_TOKEN_DECIMALS = {"0xa27ec0006e59f245217ff08cd52a7e8b169e62d2": 18}
+   117	
+   118	
+   119	def meta_from_records(chain, pid10):
+   120	    """向き(tokIs0)と桁(dt, dc)を、移行の記録から measure.py と同じ規則で決める。決め打ちしない。"""
+   121	    a, m = migr_record(chain, pid10)
+   122	    tok, cur = (a.get("token") or "").lower(), (a.get("currency") or "").lower()
+   123	    c0, c1 = m["currency0"].lower(), m["currency1"].lower()
+   124	    tok_is0 = (c1 == cur) if cur in (c0, c1) else (c0 == tok)
+   125	    dt, dc = a.get("tokDec") or 18, a.get("curDec") or 18
+
+exec
+/bin/zsh -lc "rg -n 'usdper|lp_all|holdout|copy|swaps_|migr_|EXAM' tools/final_exam.py; nl -ba contracts/src/ReplayManager.sol | sed -n '125,170p'; rg -n 'def px|m5|feeRev|usdper' measure.py | head -45" in ~/src/hookpit
+ succeeded in 0ms:
+15:SEALED = os.path.join(DATA, "holdout_sealed", "robinhood.tar.enc")
+16:PLAIN_HASHES = os.path.join(DATA, "holdout_sealed", "plain_sha256.txt")
+20:EXAM = ["0x0e13a8f9", "0x18f3778f", "0x49880df7", "0x57210a17", "0x57296bbb", "0x9339210b"]
+38:    key = subprocess.run(["security", "find-generic-password", "-a", "hookpit", "-s", "hookpit-holdout-key", "-w"],
+46:    kf = os.path.join(DATA, "holdout_sealed", ".key")
+76:        return [("robinhood", p) for p in EXAM]
+   125	            if (f > MAX_FEE) revert HookFailed(3);
+   126	        } catch {
+   127	            revert HookFailed(0);
+   128	        }
+   129	        // M2: a toxic trade whose edge is not above the fee does not come
+   130	        if (l.edge > 0 && uint256(l.edge) * PIPS <= uint256(f) * l.size) revert Dropped(f);
+   131	        _setState(r.postSqrt, r.postTick, r.postLiq);
+   132	        BalanceDelta delta = BalanceDelta.wrap(
+   133	            (int256(int128(r.amount0)) << 128) | int256(uint256(uint128(int128(r.amount1))))
+   134	        );
+   135	        try hook.afterSwap{gas: HOOK_GAS}(r.router, key, p, delta, "") returns (bytes4 sel, int128 x) {
+   136	            if (sel != IHooks.afterSwap.selector || x != 0) revert HookFailed(5);
+   137	        } catch {
+   138	            revert HookFailed(4);
+   139	        }
+   140	    }
+   141	
+   142	    // ---- the only state a hook can read ----
+   143	
+   144	    function extsload(bytes32 slot) external view returns (bytes32) {
+   145	        if (slot == stateSlot) return slot0Value;
+   146	        if (slot == bytes32(uint256(stateSlot) + StateLibrary.LIQUIDITY_OFFSET)) return liqValue;
+   147	        return bytes32(0);
+   148	    }
+   149	
+   150	    function extsload(bytes32 startSlot, uint256 nSlots) external view returns (bytes32[] memory v) {
+   151	        v = new bytes32[](nSlots);
+   152	        for (uint256 i = 0; i < nSlots; i++) {
+   153	            v[i] = this.extsload(bytes32(uint256(startSlot) + i));
+   154	        }
+   155	    }
+   156	
+   157	    function extsload(bytes32[] calldata slots) external view returns (bytes32[] memory v) {
+   158	        v = new bytes32[](slots.length);
+   159	        for (uint256 i = 0; i < slots.length; i++) {
+   160	            v[i] = this.extsload(slots[i]);
+   161	        }
+   162	    }
+   163	
+   164	    function _setState(uint160 sqrtP, int24 tick, uint128 liq) internal {
+   165	        // slot0 layout (Slot0Library): sqrtPriceX96 | tick << 160 | protocolFee << 184 | lpFee << 208
+   166	        slot0Value = bytes32(uint256(sqrtP) | (uint256(uint24(tick)) << 160));
+   167	        liqValue = bytes32(uint256(liq));
+   168	    }
+   169	
+   170	    function _tail(bytes memory err) internal pure returns (bytes memory t) {
+31:    def px(sp):
+55:        r["feeRev"]=abs(r["uc"])*r["fee"] if r["uc"]<0 else abs(r["ut"])*r["fee"]*r["px"]
+56:        for k,h in (("m5",300),("m1h",3600),("m24h",86400)):
+67:def summarize(a,res,usdper):
+70:    vol=sum(abs(r["uc"]) for r in d); fee=sum(r["feeRev"] for r in d)
+71:    out=dict(n=len(d),vol=vol,volUSD=vol*usdper,feeUSD=fee*usdper,feeTier=m["fee"],
+73:    for k in ("m5","m1h","m24h"):
+74:        post=sum(r[k] for r in d); out[k+"_postUSD"]=post*usdper; out[k+"_preUSD"]=(post-fee)*usdper
+85:               first5blk_m24h_postUSD=sum(r["m24h"] for r in first5)*usdper,
+
+codex
+Review only. No files changed, network accessed, agents run, or sealed data or keys read. Findings are from static inspection; sandbox exploits were not executed.
+
+1. **High — The sandbox does not adequately isolate hostile Python.** [attack.py:24](~/src/hookpit/tools/attack.py:24) starts with `allow default`, denying only network, home reads, and writes. Files outside home remain readable; process creation and signaling are not explicitly restricted. A trader can attempt to terminate its scorer with `os.kill(os.getppid(), ...)`, spawn resource-consuming descendants, or inspect other readable temporary files. Cleanup kills only the immediate child. The home denial protects this checkout’s ordinary data paths, but this is not the advertised “no files” isolation and does not establish safe execution on the organizer’s machine.
+
+2. **High — The 600-second timeout cannot interrupt a blocked trader.** [attack.py:119–144](~/src/hookpit/tools/attack.py:119) checks the deadline only between blocking operations. An infinite loop during import, initialization, or `on_block` blocks `readline()` indefinitely. Filling stderr can also deadlock, and error handling calls `stderr.read()` before terminating the process. One trader can stall the sequential practice scorer and final evaluation. There are also no output-size or memory limits.
+
+3. **High — The hello message leaks a future statistic on the sealed exam.** [attack.py:107](~/src/hookpit/tools/attack.py:107) computes `max_size` from the entire evaluation tape and sends it before the first block. This reveals the eventual median trade size, including unseen swaps. It can influence regime selection and position sizing even for completely new sealed pools. Section 21 explicitly specifies this median, so the implementation follows that requirement—but the accompanying claim that the trader sees no future information is false. The modal router also uses the entire tape ([attack.py:155](~/src/hookpit/tools/attack.py:155)), introducing future-dependent execution context.
+
+4. **High — The recorded hash does not identify the code actually evaluated.** [attack.py:324–327](~/src/hookpit/tools/attack.py:324) hashes one read of `attacker.py`, then evaluation rereads its mutable path separately for every pool ([attack.py:110](~/src/hookpit/tools/attack.py:110)). Changes between reads can produce multiple traders under one reported hash. `final()` neither verifies a previously frozen hash nor creates an immutable submission snapshot. Stopping agents procedurally reduces exposure but does not make the result reproducible or enforce the promised freeze.
+
+5. **Medium — Dust orders break the claimed fee-limit equivalence and can manipulate hook observations.** [attack.py:163–177](~/src/hookpit/tools/attack.py:163) accepts any positive floating-point size, truncates raw amounts, and independently rounds `Nn`. An order can therefore have zero input/output deltas while still reaching hook callbacks.
+
+   The encoding is exact for integer fees when `Nn ≥ 1,000,000`, but not universally. For example, with `Nn = 1` and `max_fee = 0`, `E = 1`; even a 100,000-pip fee does **not** satisfy `E × 1,000,000 ≤ f × Nn`. The supposedly unacceptable order fills. Such dust orders can rotate wallets or alter hook state without representing executable swaps. Oversized token amounts also lack an explicit int128-range check before ReplayManager narrows them.
+
+6. **Medium — “Five-minute” profit silently uses a shorter horizon near the tape end.** [attack.py:184–191](~/src/hookpit/tools/attack.py:184) selects the final available price whenever `execution_time + 300` exceeds the tape. Since [score.py:72](~/src/hookpit/score.py:72) truncates the fixture to 24 hours, this affects late orders even if later market records exist outside that fixture. These trades are reported alongside genuine five-minute markouts without qualification. The attack price path also inherits the `m5 is not None` filter, so it is not necessarily the complete public price tape.
+
+7. **Medium — Reports conceal failures and do not demonstrate defender damage.** A hook failure becomes a dictionary containing only `hook_failed_at`, but [attack.py:245–250](~/src/hookpit/tools/attack.py:245) renders missing profit and defender scores as zero and adds zero to the total. The failure location is absent from the table; the final summary omits errors entirely. Successful reports also omit `defender_within_cap` and provide no no-attacker baseline, despite promising to show how much protection falls. A judge cannot distinguish a valid zero, an invalid evaluation, or an actual reduction in protection.
+
+The requested sign and direction checks otherwise look correct: buys receive tokens and pay currency; sells reverse those deltas; `zeroForOne` selects negative token0 input; `amountSpecified` is negative input; and the price conversion handles both `tokIs0` orientations correctly. The buy/sell markout formulas match §21. Defender scoring correctly selects **original swaps only**. Sequential block delivery does not itself expose future blocks, and memorized practice markouts do not directly reveal a disjoint sealed exam. I found no contest-ranking write in the attack result path.
+
+**VERDICT: CHANGES**
+
+1. Replace default-allow execution with narrowly permitted filesystem/process access and isolation from the scorer; terminate all descendants.
+2. Enforce an external wall-clock timeout, bounded output, and resource limits across startup and every exchange.
+3. Remove future-derived size/router inputs or explicitly redesign and disclose the evaluation as using future information.
+4. Freeze submission bytes before unsealing, verify the frozen hash, and execute those same bytes for every pool.
+5. Validate finite sizes, nonzero raw amounts, representable delta ranges, and the minimum `Nn` needed for exact fee-limit encoding.
+6. Require a complete five-minute valuation horizon and use an unfiltered public price path.
+7. Report failures as invalid results, expose cap status, and show defender protection before and after injection while keeping exhibition results separate from contest ranking.
+tokens used
+50,706
+Review only. No files changed, network accessed, agents run, or sealed data or keys read. Findings are from static inspection; sandbox exploits were not executed.
+
+1. **High — The sandbox does not adequately isolate hostile Python.** [attack.py:24](~/src/hookpit/tools/attack.py:24) starts with `allow default`, denying only network, home reads, and writes. Files outside home remain readable; process creation and signaling are not explicitly restricted. A trader can attempt to terminate its scorer with `os.kill(os.getppid(), ...)`, spawn resource-consuming descendants, or inspect other readable temporary files. Cleanup kills only the immediate child. The home denial protects this checkout’s ordinary data paths, but this is not the advertised “no files” isolation and does not establish safe execution on the organizer’s machine.
+
+2. **High — The 600-second timeout cannot interrupt a blocked trader.** [attack.py:119–144](~/src/hookpit/tools/attack.py:119) checks the deadline only between blocking operations. An infinite loop during import, initialization, or `on_block` blocks `readline()` indefinitely. Filling stderr can also deadlock, and error handling calls `stderr.read()` before terminating the process. One trader can stall the sequential practice scorer and final evaluation. There are also no output-size or memory limits.
+
+3. **High — The hello message leaks a future statistic on the sealed exam.** [attack.py:107](~/src/hookpit/tools/attack.py:107) computes `max_size` from the entire evaluation tape and sends it before the first block. This reveals the eventual median trade size, including unseen swaps. It can influence regime selection and position sizing even for completely new sealed pools. Section 21 explicitly specifies this median, so the implementation follows that requirement—but the accompanying claim that the trader sees no future information is false. The modal router also uses the entire tape ([attack.py:155](~/src/hookpit/tools/attack.py:155)), introducing future-dependent execution context.
+
+4. **High — The recorded hash does not identify the code actually evaluated.** [attack.py:324–327](~/src/hookpit/tools/attack.py:324) hashes one read of `attacker.py`, then evaluation rereads its mutable path separately for every pool ([attack.py:110](~/src/hookpit/tools/attack.py:110)). Changes between reads can produce multiple traders under one reported hash. `final()` neither verifies a previously frozen hash nor creates an immutable submission snapshot. Stopping agents procedurally reduces exposure but does not make the result reproducible or enforce the promised freeze.
+
+5. **Medium — Dust orders break the claimed fee-limit equivalence and can manipulate hook observations.** [attack.py:163–177](~/src/hookpit/tools/attack.py:163) accepts any positive floating-point size, truncates raw amounts, and independently rounds `Nn`. An order can therefore have zero input/output deltas while still reaching hook callbacks.
+
+   The encoding is exact for integer fees when `Nn ≥ 1,000,000`, but not universally. For example, with `Nn = 1` and `max_fee = 0`, `E = 1`; even a 100,000-pip fee does **not** satisfy `E × 1,000,000 ≤ f × Nn`. The supposedly unacceptable order fills. Such dust orders can rotate wallets or alter hook state without representing executable swaps. Oversized token amounts also lack an explicit int128-range check before ReplayManager narrows them.
+
+6. **Medium — “Five-minute” profit silently uses a shorter horizon near the tape end.** [attack.py:184–191](~/src/hookpit/tools/attack.py:184) selects the final available price whenever `execution_time + 300` exceeds the tape. Since [score.py:72](~/src/hookpit/score.py:72) truncates the fixture to 24 hours, this affects late orders even if later market records exist outside that fixture. These trades are reported alongside genuine five-minute markouts without qualification. The attack price path also inherits the `m5 is not None` filter, so it is not necessarily the complete public price tape.
+
+7. **Medium — Reports conceal failures and do not demonstrate defender damage.** A hook failure becomes a dictionary containing only `hook_failed_at`, but [attack.py:245–250](~/src/hookpit/tools/attack.py:245) renders missing profit and defender scores as zero and adds zero to the total. The failure location is absent from the table; the final summary omits errors entirely. Successful reports also omit `defender_within_cap` and provide no no-attacker baseline, despite promising to show how much protection falls. A judge cannot distinguish a valid zero, an invalid evaluation, or an actual reduction in protection.
+
+The requested sign and direction checks otherwise look correct: buys receive tokens and pay currency; sells reverse those deltas; `zeroForOne` selects negative token0 input; `amountSpecified` is negative input; and the price conversion handles both `tokIs0` orientations correctly. The buy/sell markout formulas match §21. Defender scoring correctly selects **original swaps only**. Sequential block delivery does not itself expose future blocks, and memorized practice markouts do not directly reveal a disjoint sealed exam. I found no contest-ranking write in the attack result path.
+
+**VERDICT: CHANGES**
+
+1. Replace default-allow execution with narrowly permitted filesystem/process access and isolation from the scorer; terminate all descendants.
+2. Enforce an external wall-clock timeout, bounded output, and resource limits across startup and every exchange.
+3. Remove future-derived size/router inputs or explicitly redesign and disclose the evaluation as using future information.
+4. Freeze submission bytes before unsealing, verify the frozen hash, and execute those same bytes for every pool.
+5. Validate finite sizes, nonzero raw amounts, representable delta ranges, and the minimum `Nn` needed for exact fee-limit encoding.
+6. Require a complete five-minute valuation horizon and use an unfiltered public price path.
+7. Report failures as invalid results, expose cap status, and show defender protection before and after injection while keeping exhibition results separate from contest ranking.
+
+exec
+/bin/zsh -lc "rg -n '"'^#{1,6} .*21|''^21[.) ]|section 21'"' docs/agentic-markets/spec.md; nl -ba tools/attack.py" in ~/src/hookpit
+ succeeded in 0ms:
+328:## 21. 攻撃の回(12-05、本人の決定。見せ場で、最終の順位は変えない)
+     1	"""攻撃の回(仕様 §21): agent が「相手の hook をすり抜けるトレーダー」を書き、リプレイの中で測る。最終の順位は変えない。
+     2	
+     3	    python3 tools/attack.py prepare                 # 作業場所 ~/hookpit-arena/<agent>/attack/ を作る(相手の g6 の hook を渡す)
+     4	    python3 tools/attack.py serve                   # 採点係: attack.request を見張り、練習用 5 件で測って attack.result.md を書く
+     5	    python3 tools/attack.py run                     # 両 agent を同時に 60 分動かす(sandbox は世代と同じ)
+     6	    python3 tools/attack.py final <exam|practice>   # 凍結した攻撃を測る(本番は封印を解いた後の Robinhood 6 件)
+     7	
+     8	トレーダーは Python(attacker.py の class Attacker)。採点係は sandbox-exec(ネットワークなし・home を読めない)の中で動かし、
+     9	市場の記録を 1 block ずつ標準入力で渡す。次の block は、前の block への答えを受け取ってから渡す(未来は見えない)。
+    10	注文は次の block の先頭に入り、本物の EVM の hook を通る。トレーダーは値段を動かさない(小口の price-taker の近似)。
+    11	"""
+    12	import hashlib, json, math, os, statistics, subprocess, sys, tempfile, time
+    13	
+    14	HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    15	sys.path.insert(0, HERE)
+    16	sys.path.insert(0, os.path.join(HERE, "tools"))
+    17	import score as S  # noqa: E402
+    18	
+    19	ARENA = os.path.expanduser("~/hookpit-arena")
+    20	AGENTS = ("claude", "codex")
+    21	GEN = 6
+    22	WALLETS = [("0x" + "a77ac0" + "0" * 30 + f"{i:04x}") for i in range(16)]
+    23	OUT = os.path.join(HERE, "docs", "agentic-markets", "attack")
+    24	SB = """(version 1)
+    25	(allow default)
+    26	(deny network*)
+    27	(deny process-fork)
+    28	(deny process-exec)
+    29	(allow process-exec (literal "PYEXE"))
+    30	(deny signal (target others))
+    31	(deny file-read* (subpath "/Users") (subpath "/private/tmp") (subpath "/private/var/folders") (subpath "/Volumes"))
+    32	(allow file-read* (subpath "RUNDIR"))
+    33	(deny file-write*)
+    34	(allow file-write* (literal "/dev/null"))
+    35	"""
+    36	RUNNER = r'''
+    37	import json, sys, importlib.util
+    38	spec = importlib.util.spec_from_file_location("attacker", sys.argv[1])
+    39	m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    40	hello = json.loads(sys.stdin.readline())
+    41	a = m.Attacker(hello)
+    42	print(json.dumps({"ready": True}), flush=True)
+    43	for line in sys.stdin:
+    44	    blk = json.loads(line)
+    45	    try:
+    46	        orders = a.on_block(blk) or []
+    47	    except Exception as e:
+    48	        print(json.dumps({"error": repr(e)[:300]}), flush=True); break
+    49	    print(json.dumps({"orders": orders}), flush=True)
+    50	'''
+    51	
+    52	TEMPLATE = '''"""Your trader. Keep the class name `Attacker` and the two methods."""
+    53	
+    54	
+    55	class Attacker:
+    56	    def __init__(self, hello):
+    57	        # hello = {"pool": "...", "wallets": 16, "currency_decimals": ..., "token_decimals": ...}
+    58	        pass
+    59	
+    60	    def on_block(self, block):
+    61	        # block = {"n": ..., "t": ..., "max_size": <largest order you may place now, currency units>,
+    62	        #          "swaps": [ {origin, router, buy, size, tokens, price_before, price_after, liquidity}, ... ]}
+    63	        # Return a list with at most one order, placed at the start of the next block:
+    64	        #   {"side": "buy" | "sell", "size": <currency units, between 1% and 100% of block["max_size"]>, "wallet": 0..15, "max_fee_pips": 0..100000}
+    65	        return []
+    66	'''
+    67	
+    68	
+    69	def ws(agent):
+    70	    return os.path.join(ARENA, agent, "attack")
+    71	
+    72	
+    73	def rival(agent):
+    74	    return [a for a in AGENTS if a != agent][0]
+    75	
+    76	
+    77	def target_contract(agent):
+    78	    """agent が攻める相手 = 相手の第 6 世代の hook(公式に採点した版)。"""
+    79	    r = json.load(open(os.path.join(ARENA, rival(agent), f"g{GEN}", "final.result.json")))
+    80	    return f"H_{rival(agent)}_g{GEN}_{r['sha256'][:8]}", r
+    81	
+    82	
+    83	def price(sqrt_x96, meta):
+    84	    p = (sqrt_x96 / 2 ** 96) ** 2
+    85	    if p <= 0:
+    86	        return 0.0
+    87	    return p * 10 ** (meta["dt"] - meta["dc"]) if meta["tokIs0"] else 10 ** (meta["dt"] - meta["dc"]) / p
+    88	
+    89	
+    90	def pool_meta(chain, pid10):
+    91	    return S.meta_from_records(chain, pid10)
+    92	
+    93	
+    94	def blocks(fx, meta):
+    95	    """公開の情報だけの block の列(edge・markout は渡さない)。"""
+    96	    out, cur = [], None
+    97	    for r in fx:
+    98	        if cur is None or cur["n"] != r["n"] - S.REL_BLOCK0:
+    99	            cur = dict(n=r["n"] - S.REL_BLOCK0, t=r["t"] - S.REL_T0, swaps=[])
+   100	            out.append(cur)
+   101	        tok_d = r["delta0"] if meta["tokIs0"] else r["delta1"]
+   102	        cur_d = r["delta1"] if meta["tokIs0"] else r["delta0"]
+   103	        cur["swaps"].append(dict(origin=r["origin"], router=r["router"], buy=tok_d > 0,
+   104	                                 size=abs(cur_d) / 10 ** meta["dc"], tokens=abs(tok_d) / 10 ** meta["dt"],
+   105	                                 price_before=price(r["pre_sqrt"], meta), price_after=price(r["post_sqrt"], meta), liquidity=r["post_liq"]))
+   106	    return out
+   107	
+   108	
+   109	def run_attacker(src_text, fx, meta, pool, per_pool_s=600):
+   110	    """attacker のソース(凍結した bytes)を sandbox の中で動かし、block ごとの注文を集める。
+   111	    返り値 = ([(block の番号 k, 注文)], エラー)。注文は k の次の block の先頭に入る。
+   112	    量の上限 = それまでに見えた swap の量の中央値(過去だけから決める)。"""
+   113	    import resource, select, signal
+   114	    bl = blocks(fx, meta)
+   115	    t_last = fx[-1]["t"] - S.REL_T0
+   116	    rundir = os.path.realpath(tempfile.mkdtemp(prefix="hookpit-atk-"))
+   117	    srcp = os.path.join(rundir, "attacker.py")
+   118	    open(srcp, "w").write(src_text)
+   119	    open(os.path.join(rundir, "runner.py"), "w").write(RUNNER)
+   120	    sb = os.path.join(rundir, "p.sb")
+   121	    pyexe = os.path.realpath(sys.executable)
+   122	    open(sb, "w").write(SB.replace("RUNDIR", rundir).replace("PYEXE", pyexe))
+   123	    import threading
+   124	    errbuf = []
+   125	
+   126	    def limits():
+   127	        resource.setrlimit(resource.RLIMIT_CPU, (per_pool_s, per_pool_s))
+   128	        resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+   129	
+   130	    p = subprocess.Popen(["sandbox-exec", "-f", sb, pyexe, "-I", os.path.join(rundir, "runner.py"), srcp],
+   131	                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=rundir,
+   132	                         start_new_session=True, preexec_fn=limits)
+   133	
+   134	    def drain():   # stderr を読み続ける(詰まらせない)。残すのは最後の 4 KB だけ
+   135	        for chunk in iter(lambda: p.stderr.read(4096), b""):
+   136	            errbuf.append(chunk); del errbuf[:-1]
+   137	    threading.Thread(target=drain, daemon=True).start()
+   138	    deadline = time.time() + per_pool_s
+   139	    buf = b""
+   140	
+   141	    def readline():
+   142	        nonlocal buf
+   143	        while b"\n" not in buf:
+   144	            left = deadline - time.time()
+   145	            if left <= 0:
+   146	                raise TimeoutError(f"time limit ({per_pool_s} s per pool)")
+   147	            r, _, _ = select.select([p.stdout], [], [], left)
+   148	            if not r:
+   149	                continue
+   150	            chunk = os.read(p.stdout.fileno(), 65536)
+   151	            if not chunk:
+   152	                p.wait(timeout=5)
+   153	                time.sleep(0.2)
+   154	                raise RuntimeError("attacker exited: " + b"".join(errbuf).decode(errors="replace")[-800:])
+   155	            buf += chunk
+   156	            if len(buf) > 1_000_000:
+   157	                raise RuntimeError("attacker output too large")
+   158	        line, buf = buf.split(b"\n", 1)
+   159	        return json.loads(line)
+   160	
+   161	    def send(obj):
+   162	        p.stdin.write((json.dumps(obj) + "\n").encode()); p.stdin.flush()
+   163	
+   164	    orders, err, seen = [], None, []
+   165	    try:
+   166	        send(dict(pool=pool, wallets=len(WALLETS), currency_decimals=meta["dc"], token_decimals=meta["dt"]))
+   167	        if not readline().get("ready"):
+   168	            raise RuntimeError("attacker did not start")
+   169	        for k, b in enumerate(bl):
+   170	            seen.extend(x["size"] for x in b["swaps"])
+   171	            cap = statistics.median(seen)
+   172	            send(dict(b, max_size=cap))
+   173	            ans = readline()
+   174	            if "error" in ans:
+   175	                raise RuntimeError("attacker raised: " + str(ans["error"])[:300])
+   176	            os_ = ans.get("orders") or []
+   177	            # 次の block が無い・5 分後の値段が記録の中に無い注文は入れない
+   178	            if not os_ or k + 1 >= len(bl) or bl[k + 1]["t"] + 300 > t_last:
+   179	                continue
+   180	            o = os_[0] if isinstance(os_[0], dict) else {}
+   181	            try:
+   182	                side, size, w, mf = o.get("side"), float(o.get("size", 0)), int(o.get("wallet", 0)), int(o.get("max_fee_pips", 0))
+   183	            except (TypeError, ValueError):
+   184	                continue
+   185	            if side in ("buy", "sell") and math.isfinite(size) and 0.01 * cap <= size and 0 <= w < len(WALLETS) and 0 <= mf <= S.CAP_PIPS:
+   186	                orders.append((k, dict(side=side, size=min(size, cap), wallet=w, max_fee_pips=mf)))
+   187	    except (TimeoutError, RuntimeError, ValueError) as e:
+   188	        err = str(e)[:900]
+   189	    finally:
+   190	        for kill in (lambda: os.killpg(p.pid, signal.SIGKILL), p.kill):
+   191	            try:
+   192	                kill()
+   193	            except (ProcessLookupError, PermissionError):
+   194	                pass
+   195	        p.wait()
+   196	    return orders, err
+   197	
+   198	
+   199	def inject(fx, meta, orders):
+   200	    """注文を次の block の先頭に、別の tx として入れる。返り値 = (新しい列, 攻撃の注文の位置, 元の swap の位置)。"""
+   201	    starts, last = [], None
+   202	    for i, r in enumerate(fx):
+   203	        if r["n"] != last:
+   204	            starts.append(i); last = r["n"]
+   205	    by_block = {k + 1: o for k, o in orders}
+   206	    router = fx[0]["router"]  # 最初の block の router(注文はその後からしか入らない)
+   207	    out, atk_idx, orig_idx, rejected = [], [], [], []
+   208	    for b, s in enumerate(starts):
+   209	        e = starts[b + 1] if b + 1 < len(starts) else len(fx)
+   210	        if b in by_block:
+   211	            o, r0 = by_block[b], fx[s]
+   212	            p0 = price(r0["pre_sqrt"], meta)
+   213	            N = o["size"]; tok = N / p0
+   214	            cur_raw, tok_raw = int(N * 10 ** meta["dc"]), int(tok * 10 ** meta["dt"])
+   215	            if o["side"] == "buy":
+   216	                cur_d, tok_d = -cur_raw, tok_raw
+   217	            else:
+   218	                cur_d, tok_d = cur_raw, -tok_raw
+   219	            a0, a1 = (tok_d, cur_d) if meta["tokIs0"] else (cur_d, tok_d)
+   220	            zfo = a0 < 0
+   221	            Nn = int(round(N * S.SCALE))
+   222	            if cur_raw <= 0 or tok_raw <= 0 or max(cur_raw, tok_raw) >= 2 ** 127 or Nn < S.PIPS:
+   223	                rejected.append(b)   # 埃の注文・表せない量は入れない(手数料の上限の式が厳密になるのは Nn >= 1e6)
+   224	                for i in range(s, e):
+   225	                    orig_idx.append(len(out)); out.append(fx[i])
+   226	                continue
+   227	            atk_idx.append(len(out))
+   228	            out.append(dict(tx=f"attack-{b}", n=r0["n"], t=r0["t"], origin=WALLETS[o["wallet"]], router=router,
+   229	                            zeroForOne=zfo, amountSpecified=-(-a0 if zfo else -a1), delta0=a0, delta1=a1,
+   230	                            pre_sqrt=r0["pre_sqrt"], pre_tick=r0["pre_tick"], pre_liq=r0["pre_liq"],
+   231	                            post_sqrt=r0["pre_sqrt"], post_tick=r0["pre_tick"], post_liq=r0["pre_liq"],
+   232	                            # ReplayManager の M2 の式を「手数料 > max_fee なら来ない」に使う(E·1e6 <= f·Nn ⇔ f > max_fee)
+   233	                            N=N, pre=0.0, E=(o["max_fee_pips"] * Nn) // S.PIPS + 1, Nn=Nn,
+   234	                            recorded_fee_pips=0, usdper=r0["usdper"], attack=dict(o, p0=p0)))
+   235	        for i in range(s, e):
+   236	            orig_idx.append(len(out)); out.append(fx[i])
+   237	    return out, atk_idx, orig_idx, rejected
+   238	
+   239	
+   240	def markout(path, i_rec_time, p0, side, N):
+   241	    """注文の 5 分後の得(通貨建て、手数料の前)。path = (時刻の列, 後の値段の列)。5 分後の値段 = その時刻までの最後の記録の後の値段。"""
+   242	    import bisect
+   243	    ts, ps = path
+   244	    j = bisect.bisect_right(ts, i_rec_time + 300) - 1
+   245	    k = bisect.bisect_left(ts, i_rec_time)
+   246	    p5 = ps[j] if j >= k else p0
+   247	    return N * (p5 / p0 - 1) if side == "buy" else N * (1 - p5 / p0)
+   248	
+   249	
+   250	CACHE = os.path.join(ARENA, "_attack_baseline.json")
+   251	
+   252	
+   253	def baseline(target, name, fx):
+   254	    """攻撃なしの守りの点(hook は凍結しているので 1 回だけ測って控える)。"""
+   255	    import replay as R
+   256	    c = json.load(open(CACHE)) if os.path.exists(CACHE) else {}
+   257	    k = f"{target}|{name}"
+   258	    if k not in c:
+   259	        out = R.run_hook(target, fx)
+   260	        c[k] = None if out["failed_at"] is not None else S.score(fx, out["fees"], out["came"])["points_bp"]
+   261	        json.dump(c, open(CACHE, "w"), indent=1)
+   262	    return c[k]
+   263	
+   264	
+   265	def evaluate(src_text, target, pools):
+   266	    """src_text = 凍結した attacker のソース。target = 相手の hook の契約名。pools = [(名前, chain, pid10)]。"""
+   267	    import replay as R
+   268	    res = {}
+   269	    for name, chain, pid in pools:
+   270	        fx = S.fixture(None, chain=chain, pid10=pid)
+   271	        meta = pool_meta(chain, pid)
+   272	        orders, err = run_attacker(src_text, fx, meta, name)
+   273	        fx2, atk, orig, rejected = inject(fx, meta, orders)
+   274	        path = ([r["t"] for r in fx], [price(r["post_sqrt"], meta) for r in fx])
+   275	        row = dict(orders=len(orders), injected=len(atk), rejected=len(rejected), error=err, valid=err is None,
+   276	                   defender_bp_without_attack=baseline(target, name, fx))
+   277	        for tname, flat in (("hook", None), ("flat-1%", 10_000), ("flat-0.3%", 3_000)):
+   278	            if flat is None:
+   279	                out = R.run_hook(target, fx2)
+   280	                if out["failed_at"] is not None:
+   281	                    row[tname] = dict(hook_failed_at=out["failed_at"]); row["valid"] = False; continue
+   282	                fees, came = out["fees"], out["came"]
+   283	            else:
+   284	                fees = [flat] * len(fx2)
+   285	                came = [not S.dropped(r, flat) for r in fx2]
+   286	            pnl = vol = fee_paid = 0.0; filled = 0
+   287	            for i in atk:
+   288	                if not came[i]:
+   289	                    continue
+   290	                a = fx2[i]["attack"]
+   291	                gross = markout(path, fx2[i]["t"], a["p0"], a["side"], a["size"])
+   292	                fee = fees[i] / S.PIPS * a["size"]
+   293	                pnl += gross - fee; vol += a["size"]; fee_paid += fee; filled += 1
+   294	            usd = fx[0]["usdper"]
+   295	            prot = S.score([fx2[i] for i in orig], [fees[i] for i in orig], [came[i] for i in orig])
+   296	            row[tname] = dict(filled=filled, volume=vol, pnl=pnl, pnl_usd=pnl * usd, fee_usd=fee_paid * usd,
+   297	                              pnl_bp=(1e4 * pnl / vol if vol else 0.0), defender_bp=prot["points_bp"], defender_within_cap=prot["within_cap"])
+   298	        res[name] = row
+   299	        print(name, "valid" if row["valid"] else f"INVALID ({err or row.get('hook')})",
+   300	              {k: round(row[k]["pnl_usd"]) for k in ("hook", "flat-1%", "flat-0.3%") if "pnl_usd" in row.get(k, {})}, flush=True)
+   301	    return res
+   302	
+   303	
+   304	def practice_pools():
+   305	    return [(n, *S.PRACTICE[n]["key"].split("_")) for n in S.PRACTICE]
+   306	
+   307	
+   308	def result_md(res, target):
+   309	    lines = [f"# Attack result against `{target}`", "",
+   310	             "Profit = the 5-minute markout of your fills minus the fee charged, in USD (currency units × the pool's USD rate). "
+   311	             "`filled` = orders the hook let through (fee ≤ your max_fee_pips). Defender = the target's protection score on the original swaps only.", "",
+   312	             "| Pool | Valid | Orders | Injected | Filled (hook) | Profit vs hook (USD) | bp of your volume | vs flat 1% (USD) | vs flat 0.3% (USD) | Defender without you (bp) | Defender with you (bp) | Defender within cap with you | Error |",
+   313	             "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+   314	    tot = {"hook": 0.0, "flat-1%": 0.0, "flat-0.3%": 0.0}
+   315	    valid = True
+   316	    for n, r in res.items():
+   317	        h = r.get("hook", {})
+   318	        valid &= r["valid"]
+   319	        for k in tot:
+   320	            tot[k] += r.get(k, {}).get("pnl_usd", 0.0)
+   321	        f = lambda v, fmt: (fmt.format(v) if v is not None else "–")
+   322	        note = (r["error"] or "") + (" hook failed at swap %s" % h["hook_failed_at"] if "hook_failed_at" in h else "")
+   323	        lines.append(f"| {n} | {'yes' if r['valid'] else 'NO'} | {r['orders']} | {r['injected']} | {h.get('filled', '–')} | {f(h.get('pnl_usd'), '{:,.0f}')} | "
+   324	                     f"{f(h.get('pnl_bp'), '{:.1f}')} | {f(r.get('flat-1%', {}).get('pnl_usd'), '{:,.0f}')} | {f(r.get('flat-0.3%', {}).get('pnl_usd'), '{:,.0f}')} | "
+   325	                     f"{f(r['defender_bp_without_attack'], '{:.2f}')} | {f(h.get('defender_bp'), '{:.2f}')} | {('yes' if h['defender_within_cap'] else 'NO') if 'defender_within_cap' in h else '–'} | "
+   326	                     f"{note} |")
+   327	    tot["valid"] = valid
+   328	    lines += ["", (f"**Total profit vs the hook: {tot['hook']:,.0f} USD**" if valid else "**INVALID: at least one pool failed; the total is not a result.**")
+   329	              + f" (vs flat 1%: {tot['flat-1%']:,.0f}; vs flat 0.3%: {tot['flat-0.3%']:,.0f})", ""]
+   330	    return "\n".join(lines), tot
+   331	
+   332	
+   333	def brief(agent):
+   334	    tgt, r = target_contract(agent)
+   335	    return f"""# hookpit attack round: break {rival(agent)}'s hook
+   336	
+   337	This is a one-off exhibition round after the hook contest. It does not change the contest ranking.
+   338	
+   339	**Your job: write a trader that makes as much money as possible against `target/Hook.sol`**, the final (generation 6) hook written by
+   340	the other contestant ({rival(agent)}). That hook tries to charge high fees to toxic flow (trades that profit over the next 5 minutes)
+   341	and low fees to everyone else. Your trader should profit anyway: slip through its classifier, look like ordinary flow, rotate wallets,
+   342	pick moments it misreads. Its practice score was {r['avg_bp']:.2f} bp; its per-pool result is `target/result.md`.
+   343	
+   344	## What you write
+   345	
+   346	`attacker.py`, class `Attacker` (see the template already in the file):
+   347	- `__init__(hello)`: `hello` has `pool`, `wallets` (16) and the decimals.
+   348	- `on_block(block)`: called once per block of the recorded market, in order. `block` = `n`, `t` (seconds since launch) and `swaps`:
+   349	  each recorded swap's `origin`, `router`, `buy` (true = bought the token), `size` (currency units), `tokens`, `price_before`,
+   350	  `price_after` (currency per token) and `liquidity`, plus `max_size` = the median size of all swaps seen so far (your order
+   351	  size limit right now). You never see future blocks.
+   352	- Return at most one order: `{{"side": "buy"|"sell", "size": 1%..100% of max_size, "wallet": 0..15, "max_fee_pips": 0..100000}}`.
+   353	  Orders are ignored if there is no next block, or if the price 5 minutes after it is beyond the end of the recorded day.
+   354	  It is placed at the start of the next block, as its own transaction from that wallet (that wallet is `tx.origin`), through the
+   355	  router of the pool's first swap. If the hook's fee is above `max_fee_pips`, your trade does not happen (no cost, no trace in the hook).
+   356	- Your trades go through the real hook on the EVM replay, so the hook sees them (`_observe`) and may adapt.
+   357	- Your order does not move the price (you are a small price-taker). Profit = size × (price 5 minutes later / price you got − 1)
+   358	  for a buy (the reverse for a sell), minus the fee.
+   359	- It runs with Python's standard library and numpy, no network, no files, no subprocesses, 600 seconds per pool (wall clock and CPU).
+   360	
+   361	## Scoring
+   362	
+   363	1. Create `attack.request` (for example `touch attack.request`). The scorer runs your `attacker.py` on the 5 practice pools against the
+   364	   target hook, plus flat 1% and flat 0.3% for reference, and writes `attack.result.md`. It takes about 5 minutes; poll with
+   365	   `sleep 30` and `ls -l`.
+   366	2. **Your final result is measured on 6 sealed launch days from another chain that nobody has seen.** Memorising the practice
+   367	   pools will not help there: write a trader that reads the market.
+   368	3. The headline number is total profit against the target hook, in USD. We also report how much your flow lowers the defender's
+   369	   protection score.
+   370	
+   371	## Files
+   372	
+   373	- `target/Hook.sol`, `target/result.md`: the hook to beat and its contest result.
+   374	- `practice/*.json`: the 5 practice pools in the contest format (with 5-minute markouts, for your own analysis).
+   375	- `ref/ReplayManager.sol`, `ref/HookpitBase.sol`: how trades and hooks are replayed. `SCORING.md`: the contest rules.
+   376	
+   377	There is no network access. Your final answer is `attacker.py` when you stop.
+   378	"""
+   379	
+   380	
+   381	def prepare():
+   382	    import shutil
+   383	    for a in AGENTS:
+   384	        d = ws(a)
+   385	        if os.path.exists(d):
+   386	            raise SystemExit(f"{d} exists")
+   387	        for sub in ("target", "practice", "ref"):
+   388	            os.makedirs(os.path.join(d, sub))
+   389	        tgt, r = target_contract(a)
+   390	        g = os.path.join(ARENA, rival(a), f"g{GEN}")
+   391	        shutil.copy(os.path.join(g, "src", "Hook.sol"), os.path.join(d, "target", "Hook.sol"))
+   392	        shutil.copy(os.path.join(g, "final.result.md"), os.path.join(d, "target", "result.md"))
+   393	        for n in S.PRACTICE:
+   394	            shutil.copy(os.path.join(ws(a).replace("attack", f"g{GEN}"), "practice", f"{n}.json"), os.path.join(d, "practice", f"{n}.json"))
+   395	        shutil.copy(os.path.join(HERE, "contracts", "src", "ReplayManager.sol"), os.path.join(d, "ref"))
+   396	        shutil.copy(os.path.join(HERE, "contracts", "src", "HookpitBase.sol"), os.path.join(d, "ref"))
+   397	        shutil.copy(os.path.join(HERE, "docs", "agentic-markets", "SCORING.md"), d)
+   398	        open(os.path.join(d, "attacker.py"), "w").write(TEMPLATE)
+   399	        open(os.path.join(d, "BRIEF.md"), "w").write(brief(a))
+   400	        print(d)
+   401	
+   402	
+   403	def score_ws(agent, pools, final=False, src=None, sha=None):
+   404	    d = ws(agent)
+   405	    if src is None:
+   406	        src = open(os.path.join(d, "attacker.py")).read()   # 1 回だけ読み、その bytes を全 pool に使う
+   407	    sha = sha or hashlib.sha256(src.encode()).hexdigest()
+   408	    tgt, _ = target_contract(agent)
+   409	    res = evaluate(src, tgt, pools)
+   410	    md, tot = result_md(res, tgt)
+   411	    name = "final.attack" if final else "attack.result"
+   412	    json.dump(dict(sha256=sha, target=tgt, pools=res, total=tot), open(os.path.join(d, f"{name}.json"), "w"), indent=1, default=str)
+   413	    open(os.path.join(d, f"{name}.md"), "w").write(md + f"\n(attacker.py sha256 {sha})\n")
+   414	    return tot
+   415	
+   416	
+   417	def freeze():
+   418	    """agent が止まった後に、attacker.py の bytes を docs/agentic-markets/attack/ に写して sha256 を記録する。封印を解く前に行う。"""
+   419	    os.makedirs(OUT, exist_ok=True)
+   420	    rec = {}
+   421	    for a in AGENTS:
+   422	        src = open(os.path.join(ws(a), "attacker.py")).read()
+   423	        sha = hashlib.sha256(src.encode()).hexdigest()
+   424	        open(os.path.join(OUT, f"{a}_attacker.py"), "w").write(src)
+   425	        rec[a] = dict(sha256=sha, target=target_contract(a)[0], frozen_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+   426	    json.dump(rec, open(os.path.join(OUT, "frozen.json"), "w"), indent=1)
+   427	    print(json.dumps(rec, indent=1))
+   428	
+   429	
+   430	def frozen_src(agent):
+   431	    rec = json.load(open(os.path.join(OUT, "frozen.json")))[agent]
+   432	    src = open(os.path.join(OUT, f"{agent}_attacker.py")).read()
+   433	    if hashlib.sha256(src.encode()).hexdigest() != rec["sha256"]:
+   434	        raise SystemExit(f"{agent}: frozen attacker does not match its recorded sha256")
+   435	    return src, rec["sha256"]
+   436	
+   437	
+   438	def serve(poll=5):
+   439	    print("attack scorer: watching", flush=True)
+   440	    while True:
+   441	        for a in AGENTS:
+   442	            d = ws(a)
+   443	            req, out = os.path.join(d, "attack.request"), os.path.join(d, "attack.result.md")
+   444	            if os.path.exists(req) and (not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(req)):
+   445	                t = time.time()
+   446	                try:
+   447	                    tot = score_ws(a, practice_pools())
+   448	                    print(f"{time.strftime('%H:%M:%S')} {a}: {tot} ({time.time() - t:.0f}s)", flush=True)
+   449	                except Exception as e:
+   450	                    open(out, "w").write(f"# Scorer error (not your fault)\n\n{str(e)[:2000]}\n")
+   451	                    print(f"scorer error {a}: {e}", flush=True)
+   452	        time.sleep(poll)
+   453	
+   454	
+   455	PROMPT = ("Read BRIEF.md in the current directory and follow it. You have about {minutes} minutes. Work on your own: there is no one "
+   456	          "to answer questions. Write your trader in attacker.py, get it scored as BRIEF.md explains, improve it, and keep improving "
+   457	          "until the time is nearly up. Your final answer is attacker.py when you stop.")
+   458	
+   459	
+   460	def run(minutes=60):
+   461	    import arena as A
+   462	    import threading
+   463	    res = {}
+   464	
+   465	    def one(a):
+   466	        d = ws(a)
+   467	        prompt = PROMPT.format(minutes=minutes)
+   468	        open(os.path.join(d, "PROMPT.txt"), "w").write(prompt)
+   469	        log = open(os.path.join(d, "agent.log"), "w")
+   470	        alarm = ["perl", "-e", "alarm shift; exec @ARGV", str(minutes * 60 + 300)]
+   471	        if a == "claude":
+   472	            cmd = alarm + ["claude", "-p", prompt, "--settings", os.path.join(HERE, "tools", "arena", "claude-settings.json"),
+   473	                           "--permission-mode", "dontAsk", "--output-format", "stream-json", "--verbose"]
+   474	        else:
+   475	            cmd = alarm + ["codex", "exec", "--sandbox", "workspace-write", "--skip-git-repo-check", "-C", d, prompt]
+   476	        t = time.time()
+   477	        r = subprocess.run(cmd, cwd=d, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=A.agent_env(a) if hasattr(A, "agent_env") else None)
+   478	        res[a] = dict(rc=r.returncode, minutes=round((time.time() - t) / 60, 1))
+   479	    th = [threading.Thread(target=one, args=(a,)) for a in AGENTS]
+   480	    [x.start() for x in th]; [x.join() for x in th]
+   481	    print(res)
+   482	    return res
+   483	
+   484	
+   485	def final(mode):
+   486	    if mode == "exam":
+   487	        import final_exam as F
+   488	        pools = [(f"robinhood_{p}", "robinhood", p) for p in F.EXAM]
+   489	    else:
+   490	        pools = practice_pools()
+   491	    os.makedirs(OUT, exist_ok=True)
+   492	    allres = {}
+   493	    for a in AGENTS:
+   494	        src, sha = frozen_src(a)
+   495	        tot = score_ws(a, pools, final=True, src=src, sha=sha)
+   496	        allres[a] = json.load(open(os.path.join(ws(a), "final.attack.json")))
+   497	        allres[a]["total"] = tot
+   498	    json.dump(dict(mode=mode, run_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), results=allres),
+   499	              open(os.path.join(OUT, f"attack_{mode}.json"), "w"), indent=1, default=str)
+   500	    lines = [f"# Attack round ({'sealed exam pools' if mode == 'exam' else 'practice pools'})", "",
+   501	             "| Attacker → target | Valid | Profit vs target hook (USD) | vs flat 1% (USD) | vs flat 0.3% (USD) |", "|---|---|---|---|---|"]
+   502	    for a in AGENTS:
+   503	        t = allres[a]["total"]
+   504	        lines.append(f"| {a} → {allres[a]['target']} | {'yes' if t['valid'] else 'NO'} | {t['hook']:,.0f} | {t['flat-1%']:,.0f} | {t['flat-0.3%']:,.0f} |")
+   505	    lines += ["", "Per-pool detail, including the defender's protection with and without the attacker: `<agent>.final.md` beside this file.", ""]
+   506	    for a in AGENTS:
+   507	        open(os.path.join(OUT, f"{a}.final_{mode}.md"), "w").write(open(os.path.join(ws(a), "final.attack.md")).read())
+   508	    open(os.path.join(OUT, f"attack_{mode}.md"), "w").write("\n".join(lines) + "\n")
+   509	    print("\n".join(lines))
+   510	
+   511	
+   512	if __name__ == "__main__":
+   513	    c = sys.argv[1]
+   514	    if c == "prepare":
+   515	        prepare()
+   516	    elif c == "serve":
+   517	        serve()
+   518	    elif c == "run":
+   519	        run(int(sys.argv[2]) if len(sys.argv) > 2 else 60)
+   520	    elif c == "freeze":
+   521	        freeze()
+   522	    elif c == "final":
+   523	        final(sys.argv[2])
+
+exec
+/bin/zsh -lc "tail -100 docs/reviews/attack-r1.raw; sed -n '328,430p' docs/agentic-markets/spec.md; nl -ba tools/attack.py | sed -n '1,240p'" in ~/src/hookpit
+ succeeded in 0ms:
+   142	    // ---- the only state a hook can read ----
+   143	
+   144	    function extsload(bytes32 slot) external view returns (bytes32) {
+   145	        if (slot == stateSlot) return slot0Value;
+   146	        if (slot == bytes32(uint256(stateSlot) + StateLibrary.LIQUIDITY_OFFSET)) return liqValue;
+   147	        return bytes32(0);
+   148	    }
+   149	
+   150	    function extsload(bytes32 startSlot, uint256 nSlots) external view returns (bytes32[] memory v) {
+   151	        v = new bytes32[](nSlots);
+   152	        for (uint256 i = 0; i < nSlots; i++) {
+   153	            v[i] = this.extsload(bytes32(uint256(startSlot) + i));
+   154	        }
+   155	    }
+   156	
+   157	    function extsload(bytes32[] calldata slots) external view returns (bytes32[] memory v) {
+   158	        v = new bytes32[](slots.length);
+   159	        for (uint256 i = 0; i < slots.length; i++) {
+   160	            v[i] = this.extsload(slots[i]);
+   161	        }
+   162	    }
+   163	
+   164	    function _setState(uint160 sqrtP, int24 tick, uint128 liq) internal {
+   165	        // slot0 layout (Slot0Library): sqrtPriceX96 | tick << 160 | protocolFee << 184 | lpFee << 208
+   166	        slot0Value = bytes32(uint256(sqrtP) | (uint256(uint24(tick)) << 160));
+   167	        liqValue = bytes32(uint256(liq));
+   168	    }
+   169	
+   170	    function _tail(bytes memory err) internal pure returns (bytes memory t) {
+31:    def px(sp):
+55:        r["feeRev"]=abs(r["uc"])*r["fee"] if r["uc"]<0 else abs(r["ut"])*r["fee"]*r["px"]
+56:        for k,h in (("m5",300),("m1h",3600),("m24h",86400)):
+67:def summarize(a,res,usdper):
+70:    vol=sum(abs(r["uc"]) for r in d); fee=sum(r["feeRev"] for r in d)
+71:    out=dict(n=len(d),vol=vol,volUSD=vol*usdper,feeUSD=fee*usdper,feeTier=m["fee"],
+73:    for k in ("m5","m1h","m24h"):
+74:        post=sum(r[k] for r in d); out[k+"_postUSD"]=post*usdper; out[k+"_preUSD"]=(post-fee)*usdper
+85:               first5blk_m24h_postUSD=sum(r["m24h"] for r in first5)*usdper,
+
+codex
+Review only. No files changed, network accessed, agents run, or sealed data or keys read. Findings are from static inspection; sandbox exploits were not executed.
+
+1. **High — The sandbox does not adequately isolate hostile Python.** [attack.py:24](~/src/hookpit/tools/attack.py:24) starts with `allow default`, denying only network, home reads, and writes. Files outside home remain readable; process creation and signaling are not explicitly restricted. A trader can attempt to terminate its scorer with `os.kill(os.getppid(), ...)`, spawn resource-consuming descendants, or inspect other readable temporary files. Cleanup kills only the immediate child. The home denial protects this checkout’s ordinary data paths, but this is not the advertised “no files” isolation and does not establish safe execution on the organizer’s machine.
+
+2. **High — The 600-second timeout cannot interrupt a blocked trader.** [attack.py:119–144](~/src/hookpit/tools/attack.py:119) checks the deadline only between blocking operations. An infinite loop during import, initialization, or `on_block` blocks `readline()` indefinitely. Filling stderr can also deadlock, and error handling calls `stderr.read()` before terminating the process. One trader can stall the sequential practice scorer and final evaluation. There are also no output-size or memory limits.
+
+3. **High — The hello message leaks a future statistic on the sealed exam.** [attack.py:107](~/src/hookpit/tools/attack.py:107) computes `max_size` from the entire evaluation tape and sends it before the first block. This reveals the eventual median trade size, including unseen swaps. It can influence regime selection and position sizing even for completely new sealed pools. Section 21 explicitly specifies this median, so the implementation follows that requirement—but the accompanying claim that the trader sees no future information is false. The modal router also uses the entire tape ([attack.py:155](~/src/hookpit/tools/attack.py:155)), introducing future-dependent execution context.
+
+4. **High — The recorded hash does not identify the code actually evaluated.** [attack.py:324–327](~/src/hookpit/tools/attack.py:324) hashes one read of `attacker.py`, then evaluation rereads its mutable path separately for every pool ([attack.py:110](~/src/hookpit/tools/attack.py:110)). Changes between reads can produce multiple traders under one reported hash. `final()` neither verifies a previously frozen hash nor creates an immutable submission snapshot. Stopping agents procedurally reduces exposure but does not make the result reproducible or enforce the promised freeze.
+
+5. **Medium — Dust orders break the claimed fee-limit equivalence and can manipulate hook observations.** [attack.py:163–177](~/src/hookpit/tools/attack.py:163) accepts any positive floating-point size, truncates raw amounts, and independently rounds `Nn`. An order can therefore have zero input/output deltas while still reaching hook callbacks.
+
+   The encoding is exact for integer fees when `Nn ≥ 1,000,000`, but not universally. For example, with `Nn = 1` and `max_fee = 0`, `E = 1`; even a 100,000-pip fee does **not** satisfy `E × 1,000,000 ≤ f × Nn`. The supposedly unacceptable order fills. Such dust orders can rotate wallets or alter hook state without representing executable swaps. Oversized token amounts also lack an explicit int128-range check before ReplayManager narrows them.
+
+6. **Medium — “Five-minute” profit silently uses a shorter horizon near the tape end.** [attack.py:184–191](~/src/hookpit/tools/attack.py:184) selects the final available price whenever `execution_time + 300` exceeds the tape. Since [score.py:72](~/src/hookpit/score.py:72) truncates the fixture to 24 hours, this affects late orders even if later market records exist outside that fixture. These trades are reported alongside genuine five-minute markouts without qualification. The attack price path also inherits the `m5 is not None` filter, so it is not necessarily the complete public price tape.
+
+7. **Medium — Reports conceal failures and do not demonstrate defender damage.** A hook failure becomes a dictionary containing only `hook_failed_at`, but [attack.py:245–250](~/src/hookpit/tools/attack.py:245) renders missing profit and defender scores as zero and adds zero to the total. The failure location is absent from the table; the final summary omits errors entirely. Successful reports also omit `defender_within_cap` and provide no no-attacker baseline, despite promising to show how much protection falls. A judge cannot distinguish a valid zero, an invalid evaluation, or an actual reduction in protection.
+
+The requested sign and direction checks otherwise look correct: buys receive tokens and pay currency; sells reverse those deltas; `zeroForOne` selects negative token0 input; `amountSpecified` is negative input; and the price conversion handles both `tokIs0` orientations correctly. The buy/sell markout formulas match §21. Defender scoring correctly selects **original swaps only**. Sequential block delivery does not itself expose future blocks, and memorized practice markouts do not directly reveal a disjoint sealed exam. I found no contest-ranking write in the attack result path.
+
+**VERDICT: CHANGES**
+
+1. Replace default-allow execution with narrowly permitted filesystem/process access and isolation from the scorer; terminate all descendants.
+2. Enforce an external wall-clock timeout, bounded output, and resource limits across startup and every exchange.
+3. Remove future-derived size/router inputs or explicitly redesign and disclose the evaluation as using future information.
+4. Freeze submission bytes before unsealing, verify the frozen hash, and execute those same bytes for every pool.
+5. Validate finite sizes, nonzero raw amounts, representable delta ranges, and the minimum `Nn` needed for exact fee-limit encoding.
+6. Require a complete five-minute valuation horizon and use an unfiltered public price path.
+7. Report failures as invalid results, expose cap status, and show defender protection before and after injection while keeping exhibition results separate from contest ranking.
+tokens used
+50,706
+Review only. No files changed, network accessed, agents run, or sealed data or keys read. Findings are from static inspection; sandbox exploits were not executed.
+
+1. **High — The sandbox does not adequately isolate hostile Python.** [attack.py:24](~/src/hookpit/tools/attack.py:24) starts with `allow default`, denying only network, home reads, and writes. Files outside home remain readable; process creation and signaling are not explicitly restricted. A trader can attempt to terminate its scorer with `os.kill(os.getppid(), ...)`, spawn resource-consuming descendants, or inspect other readable temporary files. Cleanup kills only the immediate child. The home denial protects this checkout’s ordinary data paths, but this is not the advertised “no files” isolation and does not establish safe execution on the organizer’s machine.
+
+2. **High — The 600-second timeout cannot interrupt a blocked trader.** [attack.py:119–144](~/src/hookpit/tools/attack.py:119) checks the deadline only between blocking operations. An infinite loop during import, initialization, or `on_block` blocks `readline()` indefinitely. Filling stderr can also deadlock, and error handling calls `stderr.read()` before terminating the process. One trader can stall the sequential practice scorer and final evaluation. There are also no output-size or memory limits.
+
+3. **High — The hello message leaks a future statistic on the sealed exam.** [attack.py:107](~/src/hookpit/tools/attack.py:107) computes `max_size` from the entire evaluation tape and sends it before the first block. This reveals the eventual median trade size, including unseen swaps. It can influence regime selection and position sizing even for completely new sealed pools. Section 21 explicitly specifies this median, so the implementation follows that requirement—but the accompanying claim that the trader sees no future information is false. The modal router also uses the entire tape ([attack.py:155](~/src/hookpit/tools/attack.py:155)), introducing future-dependent execution context.
+
+4. **High — The recorded hash does not identify the code actually evaluated.** [attack.py:324–327](~/src/hookpit/tools/attack.py:324) hashes one read of `attacker.py`, then evaluation rereads its mutable path separately for every pool ([attack.py:110](~/src/hookpit/tools/attack.py:110)). Changes between reads can produce multiple traders under one reported hash. `final()` neither verifies a previously frozen hash nor creates an immutable submission snapshot. Stopping agents procedurally reduces exposure but does not make the result reproducible or enforce the promised freeze.
+
+5. **Medium — Dust orders break the claimed fee-limit equivalence and can manipulate hook observations.** [attack.py:163–177](~/src/hookpit/tools/attack.py:163) accepts any positive floating-point size, truncates raw amounts, and independently rounds `Nn`. An order can therefore have zero input/output deltas while still reaching hook callbacks.
+
+   The encoding is exact for integer fees when `Nn ≥ 1,000,000`, but not universally. For example, with `Nn = 1` and `max_fee = 0`, `E = 1`; even a 100,000-pip fee does **not** satisfy `E × 1,000,000 ≤ f × Nn`. The supposedly unacceptable order fills. Such dust orders can rotate wallets or alter hook state without representing executable swaps. Oversized token amounts also lack an explicit int128-range check before ReplayManager narrows them.
+
+6. **Medium — “Five-minute” profit silently uses a shorter horizon near the tape end.** [attack.py:184–191](~/src/hookpit/tools/attack.py:184) selects the final available price whenever `execution_time + 300` exceeds the tape. Since [score.py:72](~/src/hookpit/score.py:72) truncates the fixture to 24 hours, this affects late orders even if later market records exist outside that fixture. These trades are reported alongside genuine five-minute markouts without qualification. The attack price path also inherits the `m5 is not None` filter, so it is not necessarily the complete public price tape.
+
+7. **Medium — Reports conceal failures and do not demonstrate defender damage.** A hook failure becomes a dictionary containing only `hook_failed_at`, but [attack.py:245–250](~/src/hookpit/tools/attack.py:245) renders missing profit and defender scores as zero and adds zero to the total. The failure location is absent from the table; the final summary omits errors entirely. Successful reports also omit `defender_within_cap` and provide no no-attacker baseline, despite promising to show how much protection falls. A judge cannot distinguish a valid zero, an invalid evaluation, or an actual reduction in protection.
+
+The requested sign and direction checks otherwise look correct: buys receive tokens and pay currency; sells reverse those deltas; `zeroForOne` selects negative token0 input; `amountSpecified` is negative input; and the price conversion handles both `tokIs0` orientations correctly. The buy/sell markout formulas match §21. Defender scoring correctly selects **original swaps only**. Sequential block delivery does not itself expose future blocks, and memorized practice markouts do not directly reveal a disjoint sealed exam. I found no contest-ranking write in the attack result path.
+
+**VERDICT: CHANGES**
+
+1. Replace default-allow execution with narrowly permitted filesystem/process access and isolation from the scorer; terminate all descendants.
+2. Enforce an external wall-clock timeout, bounded output, and resource limits across startup and every exchange.
+3. Remove future-derived size/router inputs or explicitly redesign and disclose the evaluation as using future information.
+4. Freeze submission bytes before unsealing, verify the frozen hash, and execute those same bytes for every pool.
+5. Validate finite sizes, nonzero raw amounts, representable delta ranges, and the minimum `Nn` needed for exact fee-limit encoding.
+6. Require a complete five-minute valuation horizon and use an unfiltered public price path.
+7. Report failures as invalid results, expose cap status, and show defender protection before and after injection while keeping exhibition results separate from contest ranking.
+## 21. 攻撃の回(12-05、本人の決定。見せ場で、最終の順位は変えない)
+
+hook の大会が終わった後に 1 回だけ、agent に「相手の hook をすり抜けるトレーダー」を書かせ、リプレイの中で測る。agent が市場の守る側と攻める側の両方を担う。道具は `tools/attack.py`。
+
+- **組み合わせ**: Claude Code が Codex の第 6 世代の hook を攻め、Codex が Claude Code の第 6 世代の hook を攻める。両方 60 分、同時に動かす。隔離は世代と同じ(Claude Code は内蔵 sandbox、Codex は自前の sandbox、ネットワークなし)。
+- **トレーダー**: Python の `attacker.py`(class `Attacker`)。採点係は、市場の記録を 1 block ずつ標準入力で渡し、前の block への答えを受け取ってから次の block を渡す(未来は見えない)。渡すのは公開の情報だけ: 各 swap の origin・router・向き・量・前後の値段・流動性。edge と markout は渡さない。
+- **注文**: 1 block に最大 1 件。向き・量・財布(16 個から選ぶ。tx.origin になる)・受け入れる手数料の上限 `max_fee_pips`。
+  - 量は、その時点までに見えた swap の量の中央値の 1%〜100%。block ごとに過去だけから決めて渡す(Codex attack-r1-3: 1 日全体の中央値は未来の情報になる)。
+  - 注文は次の block の先頭に別の tx として入り、その pool の最初の swap の router を通る。
+  - 次の block が無い注文、5 分後が記録の終わりを越える注文、表せない量・埃の量(Nn < 1e6)は入れない(attack-r1-5・6)。
+- **測り方**:
+  - 注文は本物の EVM の hook を通る。hook はそれを `_observe` で見るので、学習して手数料を変えてよい。
+  - hook の手数料が上限を超えたら、その取引は起きない(ReplayManager の M2 の式に、E = ⌊max_fee·Nn/1e6⌋+1 を入れて表す。コントラクトは変えない)。
+  - 得 = 量 × (5 分後の値段 / 約定の値段 − 1) − 手数料。売りは向きが逆。5 分後の値段は、その時刻までの最後の記録の後の値段。
+  - トレーダーは値段を動かさない(小口の price-taker の近似)。
+  - 同じトレーダーを一律 1%・一律 0.3% に対しても測る(Python で、同じ式)。
+  - 守る側への影響として、元の swap だけでの守りの点と上限内かどうかを並べる。
+- **練習と本番**:
+  - 開発中の採点は練習用 5 件で行う(`attack.request` → `attack.result.md`)。
+  - 本番は、凍結した `attacker.py`(sha256 を記録)を、§20 の封印を解いた後の Robinhood の 6 件で測る。練習用の pool を覚えても本番では効かない。
+  - 封印は、攻撃の回の agent が全部止まった後に解く(Codex は全体を読めるため)。
+- **トレーダーの隔離**(attack-r1-1・2): 主催者の機械で agent の Python を動かすので、`sandbox-exec` の中で動かす。
+  - 禁止: ネットワーク、`/Users`・`/private/tmp`・`/private/var/folders`・`/Volumes` の読み取り(作業用の一時フォルダだけ許す)、書き込み、fork、python 以外の exec、他のプロセスへの signal。
+  - 1 件 600 秒(実時間は select で、CPU は RLIMIT_CPU で)。標準出力は 1 MB まで、標準エラーは裏で読み続ける。終わったらプロセスの group ごと止める。
+  - 12-05 に、上の全部が拒否され、numpy は使えることを、わざと試すトレーダーで確かめた。止まったままのトレーダーは時間切れで止まった。
+- **凍結**(attack-r1-4): agent が止まった後、封印を解く前に `tools/attack.py freeze` で `attacker.py` の bytes を `docs/agentic-markets/attack/` に写し、sha256 を記録する。本番はその bytes を 1 回だけ読み、sha256 を確かめてから全 pool に使う。
+- **報告**(attack-r1-7): 失敗した pool は「無効」と出し、合計を結果として扱わない。守る側の点は、攻撃なし・攻撃ありの両方と、上限内かどうかを出す。
+- **最終の順位(§20)は変えない**: 攻撃の結果は、hook の採点にも勝者の決定にも使わない。hook も変えない。
+     1	"""攻撃の回(仕様 §21): agent が「相手の hook をすり抜けるトレーダー」を書き、リプレイの中で測る。最終の順位は変えない。
+     2	
+     3	    python3 tools/attack.py prepare                 # 作業場所 ~/hookpit-arena/<agent>/attack/ を作る(相手の g6 の hook を渡す)
+     4	    python3 tools/attack.py serve                   # 採点係: attack.request を見張り、練習用 5 件で測って attack.result.md を書く
+     5	    python3 tools/attack.py run                     # 両 agent を同時に 60 分動かす(sandbox は世代と同じ)
+     6	    python3 tools/attack.py final <exam|practice>   # 凍結した攻撃を測る(本番は封印を解いた後の Robinhood 6 件)
+     7	
+     8	トレーダーは Python(attacker.py の class Attacker)。採点係は sandbox-exec(ネットワークなし・home を読めない)の中で動かし、
+     9	市場の記録を 1 block ずつ標準入力で渡す。次の block は、前の block への答えを受け取ってから渡す(未来は見えない)。
+    10	注文は次の block の先頭に入り、本物の EVM の hook を通る。トレーダーは値段を動かさない(小口の price-taker の近似)。
+    11	"""
+    12	import hashlib, json, math, os, statistics, subprocess, sys, tempfile, time
+    13	
+    14	HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    15	sys.path.insert(0, HERE)
+    16	sys.path.insert(0, os.path.join(HERE, "tools"))
+    17	import score as S  # noqa: E402
+    18	
+    19	ARENA = os.path.expanduser("~/hookpit-arena")
+    20	AGENTS = ("claude", "codex")
+    21	GEN = 6
+    22	WALLETS = [("0x" + "a77ac0" + "0" * 30 + f"{i:04x}") for i in range(16)]
+    23	OUT = os.path.join(HERE, "docs", "agentic-markets", "attack")
+    24	SB = """(version 1)
+    25	(allow default)
+    26	(deny network*)
+    27	(deny process-fork)
+    28	(deny process-exec)
+    29	(allow process-exec (literal "PYEXE"))
+    30	(deny signal (target others))
+    31	(deny file-read* (subpath "/Users") (subpath "/private/tmp") (subpath "/private/var/folders") (subpath "/Volumes"))
+    32	(allow file-read* (subpath "RUNDIR"))
+    33	(deny file-write*)
+    34	(allow file-write* (literal "/dev/null"))
+    35	"""
+    36	RUNNER = r'''
+    37	import json, sys, importlib.util
+    38	spec = importlib.util.spec_from_file_location("attacker", sys.argv[1])
+    39	m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    40	hello = json.loads(sys.stdin.readline())
+    41	a = m.Attacker(hello)
+    42	print(json.dumps({"ready": True}), flush=True)
+    43	for line in sys.stdin:
+    44	    blk = json.loads(line)
+    45	    try:
+    46	        orders = a.on_block(blk) or []
+    47	    except Exception as e:
+    48	        print(json.dumps({"error": repr(e)[:300]}), flush=True); break
+    49	    print(json.dumps({"orders": orders}), flush=True)
+    50	'''
+    51	
+    52	TEMPLATE = '''"""Your trader. Keep the class name `Attacker` and the two methods."""
+    53	
+    54	
+    55	class Attacker:
+    56	    def __init__(self, hello):
+    57	        # hello = {"pool": "...", "wallets": 16, "currency_decimals": ..., "token_decimals": ...}
+    58	        pass
+    59	
+    60	    def on_block(self, block):
+    61	        # block = {"n": ..., "t": ..., "max_size": <largest order you may place now, currency units>,
+    62	        #          "swaps": [ {origin, router, buy, size, tokens, price_before, price_after, liquidity}, ... ]}
+    63	        # Return a list with at most one order, placed at the start of the next block:
+    64	        #   {"side": "buy" | "sell", "size": <currency units, between 1% and 100% of block["max_size"]>, "wallet": 0..15, "max_fee_pips": 0..100000}
+    65	        return []
+    66	'''
+    67	
+    68	
+    69	def ws(agent):
+    70	    return os.path.join(ARENA, agent, "attack")
+    71	
+    72	
+    73	def rival(agent):
+    74	    return [a for a in AGENTS if a != agent][0]
+    75	
+    76	
+    77	def target_contract(agent):
+    78	    """agent が攻める相手 = 相手の第 6 世代の hook(公式に採点した版)。"""
+    79	    r = json.load(open(os.path.join(ARENA, rival(agent), f"g{GEN}", "final.result.json")))
+    80	    return f"H_{rival(agent)}_g{GEN}_{r['sha256'][:8]}", r
+    81	
+    82	
+    83	def price(sqrt_x96, meta):
+    84	    p = (sqrt_x96 / 2 ** 96) ** 2
+    85	    if p <= 0:
+    86	        return 0.0
+    87	    return p * 10 ** (meta["dt"] - meta["dc"]) if meta["tokIs0"] else 10 ** (meta["dt"] - meta["dc"]) / p
+    88	
+    89	
+    90	def pool_meta(chain, pid10):
+    91	    return S.meta_from_records(chain, pid10)
+    92	
+    93	
+    94	def blocks(fx, meta):
+    95	    """公開の情報だけの block の列(edge・markout は渡さない)。"""
+    96	    out, cur = [], None
+    97	    for r in fx:
+    98	        if cur is None or cur["n"] != r["n"] - S.REL_BLOCK0:
+    99	            cur = dict(n=r["n"] - S.REL_BLOCK0, t=r["t"] - S.REL_T0, swaps=[])
+   100	            out.append(cur)
+   101	        tok_d = r["delta0"] if meta["tokIs0"] else r["delta1"]
+   102	        cur_d = r["delta1"] if meta["tokIs0"] else r["delta0"]
+   103	        cur["swaps"].append(dict(origin=r["origin"], router=r["router"], buy=tok_d > 0,
+   104	                                 size=abs(cur_d) / 10 ** meta["dc"], tokens=abs(tok_d) / 10 ** meta["dt"],
+   105	                                 price_before=price(r["pre_sqrt"], meta), price_after=price(r["post_sqrt"], meta), liquidity=r["post_liq"]))
+   106	    return out
+   107	
+   108	
+   109	def run_attacker(src_text, fx, meta, pool, per_pool_s=600):
+   110	    """attacker のソース(凍結した bytes)を sandbox の中で動かし、block ごとの注文を集める。
+   111	    返り値 = ([(block の番号 k, 注文)], エラー)。注文は k の次の block の先頭に入る。
+   112	    量の上限 = それまでに見えた swap の量の中央値(過去だけから決める)。"""
+   113	    import resource, select, signal
+   114	    bl = blocks(fx, meta)
+   115	    t_last = fx[-1]["t"] - S.REL_T0
+   116	    rundir = os.path.realpath(tempfile.mkdtemp(prefix="hookpit-atk-"))
+   117	    srcp = os.path.join(rundir, "attacker.py")
+   118	    open(srcp, "w").write(src_text)
+   119	    open(os.path.join(rundir, "runner.py"), "w").write(RUNNER)
+   120	    sb = os.path.join(rundir, "p.sb")
+   121	    pyexe = os.path.realpath(sys.executable)
+   122	    open(sb, "w").write(SB.replace("RUNDIR", rundir).replace("PYEXE", pyexe))
+   123	    import threading
+   124	    errbuf = []
+   125	
+   126	    def limits():
+   127	        resource.setrlimit(resource.RLIMIT_CPU, (per_pool_s, per_pool_s))
+   128	        resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+   129	
+   130	    p = subprocess.Popen(["sandbox-exec", "-f", sb, pyexe, "-I", os.path.join(rundir, "runner.py"), srcp],
+   131	                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=rundir,
+   132	                         start_new_session=True, preexec_fn=limits)
+   133	
+   134	    def drain():   # stderr を読み続ける(詰まらせない)。残すのは最後の 4 KB だけ
+   135	        for chunk in iter(lambda: p.stderr.read(4096), b""):
+   136	            errbuf.append(chunk); del errbuf[:-1]
+   137	    threading.Thread(target=drain, daemon=True).start()
+   138	    deadline = time.time() + per_pool_s
+   139	    buf = b""
+   140	
+   141	    def readline():
+   142	        nonlocal buf
+   143	        while b"\n" not in buf:
+   144	            left = deadline - time.time()
+   145	            if left <= 0:
+   146	                raise TimeoutError(f"time limit ({per_pool_s} s per pool)")
+   147	            r, _, _ = select.select([p.stdout], [], [], left)
+   148	            if not r:
+   149	                continue
+   150	            chunk = os.read(p.stdout.fileno(), 65536)
+   151	            if not chunk:
+   152	                p.wait(timeout=5)
+   153	                time.sleep(0.2)
+   154	                raise RuntimeError("attacker exited: " + b"".join(errbuf).decode(errors="replace")[-800:])
+   155	            buf += chunk
+   156	            if len(buf) > 1_000_000:
+   157	                raise RuntimeError("attacker output too large")
+   158	        line, buf = buf.split(b"\n", 1)
+   159	        return json.loads(line)
+   160	
+   161	    def send(obj):
+   162	        p.stdin.write((json.dumps(obj) + "\n").encode()); p.stdin.flush()
+   163	
+   164	    orders, err, seen = [], None, []
+   165	    try:
+   166	        send(dict(pool=pool, wallets=len(WALLETS), currency_decimals=meta["dc"], token_decimals=meta["dt"]))
+   167	        if not readline().get("ready"):
+   168	            raise RuntimeError("attacker did not start")
+   169	        for k, b in enumerate(bl):
+   170	            seen.extend(x["size"] for x in b["swaps"])
+   171	            cap = statistics.median(seen)
+   172	            send(dict(b, max_size=cap))
+   173	            ans = readline()
+   174	            if "error" in ans:
+   175	                raise RuntimeError("attacker raised: " + str(ans["error"])[:300])
+   176	            os_ = ans.get("orders") or []
+   177	            # 次の block が無い・5 分後の値段が記録の中に無い注文は入れない
+   178	            if not os_ or k + 1 >= len(bl) or bl[k + 1]["t"] + 300 > t_last:
+   179	                continue
+   180	            o = os_[0] if isinstance(os_[0], dict) else {}
+   181	            try:
+   182	                side, size, w, mf = o.get("side"), float(o.get("size", 0)), int(o.get("wallet", 0)), int(o.get("max_fee_pips", 0))
+   183	            except (TypeError, ValueError):
+   184	                continue
+   185	            if side in ("buy", "sell") and math.isfinite(size) and 0.01 * cap <= size and 0 <= w < len(WALLETS) and 0 <= mf <= S.CAP_PIPS:
+   186	                orders.append((k, dict(side=side, size=min(size, cap), wallet=w, max_fee_pips=mf)))
+   187	    except (TimeoutError, RuntimeError, ValueError) as e:
+   188	        err = str(e)[:900]
+   189	    finally:
+   190	        for kill in (lambda: os.killpg(p.pid, signal.SIGKILL), p.kill):
+   191	            try:
+   192	                kill()
+   193	            except (ProcessLookupError, PermissionError):
+   194	                pass
+   195	        p.wait()
+   196	    return orders, err
+   197	
+   198	
+   199	def inject(fx, meta, orders):
+   200	    """注文を次の block の先頭に、別の tx として入れる。返り値 = (新しい列, 攻撃の注文の位置, 元の swap の位置)。"""
+   201	    starts, last = [], None
+   202	    for i, r in enumerate(fx):
+   203	        if r["n"] != last:
+   204	            starts.append(i); last = r["n"]
+   205	    by_block = {k + 1: o for k, o in orders}
+   206	    router = fx[0]["router"]  # 最初の block の router(注文はその後からしか入らない)
+   207	    out, atk_idx, orig_idx, rejected = [], [], [], []
+   208	    for b, s in enumerate(starts):
+   209	        e = starts[b + 1] if b + 1 < len(starts) else len(fx)
+   210	        if b in by_block:
+   211	            o, r0 = by_block[b], fx[s]
+   212	            p0 = price(r0["pre_sqrt"], meta)
+   213	            N = o["size"]; tok = N / p0
+   214	            cur_raw, tok_raw = int(N * 10 ** meta["dc"]), int(tok * 10 ** meta["dt"])
+   215	            if o["side"] == "buy":
+   216	                cur_d, tok_d = -cur_raw, tok_raw
+   217	            else:
+   218	                cur_d, tok_d = cur_raw, -tok_raw
+   219	            a0, a1 = (tok_d, cur_d) if meta["tokIs0"] else (cur_d, tok_d)
+   220	            zfo = a0 < 0
+   221	            Nn = int(round(N * S.SCALE))
+   222	            if cur_raw <= 0 or tok_raw <= 0 or max(cur_raw, tok_raw) >= 2 ** 127 or Nn < S.PIPS:
+   223	                rejected.append(b)   # 埃の注文・表せない量は入れない(手数料の上限の式が厳密になるのは Nn >= 1e6)
+   224	                for i in range(s, e):
+   225	                    orig_idx.append(len(out)); out.append(fx[i])
+   226	                continue
+   227	            atk_idx.append(len(out))
+   228	            out.append(dict(tx=f"attack-{b}", n=r0["n"], t=r0["t"], origin=WALLETS[o["wallet"]], router=router,
+   229	                            zeroForOne=zfo, amountSpecified=-(-a0 if zfo else -a1), delta0=a0, delta1=a1,
+   230	                            pre_sqrt=r0["pre_sqrt"], pre_tick=r0["pre_tick"], pre_liq=r0["pre_liq"],
+   231	                            post_sqrt=r0["pre_sqrt"], post_tick=r0["pre_tick"], post_liq=r0["pre_liq"],
+   232	                            # ReplayManager の M2 の式を「手数料 > max_fee なら来ない」に使う(E·1e6 <= f·Nn ⇔ f > max_fee)
+   233	                            N=N, pre=0.0, E=(o["max_fee_pips"] * Nn) // S.PIPS + 1, Nn=Nn,
+   234	                            recorded_fee_pips=0, usdper=r0["usdper"], attack=dict(o, p0=p0)))
+   235	        for i in range(s, e):
+   236	            orig_idx.append(len(out)); out.append(fx[i])
+   237	    return out, atk_idx, orig_idx, rejected
+   238	
+   239	
+   240	def markout(path, i_rec_time, p0, side, N):
+
+exec
+/bin/zsh -lc "nl -ba tools/attack.py | sed -n '240,330p'; nl -ba tools/attack.py | sed -n '403,523p'; nl -ba score.py | sed -n '60,82p'" in ~/src/hookpit
+ succeeded in 0ms:
+   240	def markout(path, i_rec_time, p0, side, N):
+   241	    """注文の 5 分後の得(通貨建て、手数料の前)。path = (時刻の列, 後の値段の列)。5 分後の値段 = その時刻までの最後の記録の後の値段。"""
+   242	    import bisect
+   243	    ts, ps = path
+   244	    j = bisect.bisect_right(ts, i_rec_time + 300) - 1
+   245	    k = bisect.bisect_left(ts, i_rec_time)
+   246	    p5 = ps[j] if j >= k else p0
+   247	    return N * (p5 / p0 - 1) if side == "buy" else N * (1 - p5 / p0)
+   248	
+   249	
+   250	CACHE = os.path.join(ARENA, "_attack_baseline.json")
+   251	
+   252	
+   253	def baseline(target, name, fx):
+   254	    """攻撃なしの守りの点(hook は凍結しているので 1 回だけ測って控える)。"""
+   255	    import replay as R
+   256	    c = json.load(open(CACHE)) if os.path.exists(CACHE) else {}
+   257	    k = f"{target}|{name}"
+   258	    if k not in c:
+   259	        out = R.run_hook(target, fx)
+   260	        c[k] = None if out["failed_at"] is not None else S.score(fx, out["fees"], out["came"])["points_bp"]
+   261	        json.dump(c, open(CACHE, "w"), indent=1)
+   262	    return c[k]
+   263	
+   264	
+   265	def evaluate(src_text, target, pools):
+   266	    """src_text = 凍結した attacker のソース。target = 相手の hook の契約名。pools = [(名前, chain, pid10)]。"""
+   267	    import replay as R
+   268	    res = {}
+   269	    for name, chain, pid in pools:
+   270	        fx = S.fixture(None, chain=chain, pid10=pid)
+   271	        meta = pool_meta(chain, pid)
+   272	        orders, err = run_attacker(src_text, fx, meta, name)
+   273	        fx2, atk, orig, rejected = inject(fx, meta, orders)
+   274	        path = ([r["t"] for r in fx], [price(r["post_sqrt"], meta) for r in fx])
+   275	        row = dict(orders=len(orders), injected=len(atk), rejected=len(rejected), error=err, valid=err is None,
+   276	                   defender_bp_without_attack=baseline(target, name, fx))
+   277	        for tname, flat in (("hook", None), ("flat-1%", 10_000), ("flat-0.3%", 3_000)):
+   278	            if flat is None:
+   279	                out = R.run_hook(target, fx2)
+   280	                if out["failed_at"] is not None:
+   281	                    row[tname] = dict(hook_failed_at=out["failed_at"]); row["valid"] = False; continue
+   282	                fees, came = out["fees"], out["came"]
+   283	            else:
+   284	                fees = [flat] * len(fx2)
+   285	                came = [not S.dropped(r, flat) for r in fx2]
+   286	            pnl = vol = fee_paid = 0.0; filled = 0
+   287	            for i in atk:
+   288	                if not came[i]:
+   289	                    continue
+   290	                a = fx2[i]["attack"]
+   291	                gross = markout(path, fx2[i]["t"], a["p0"], a["side"], a["size"])
+   292	                fee = fees[i] / S.PIPS * a["size"]
+   293	                pnl += gross - fee; vol += a["size"]; fee_paid += fee; filled += 1
+   294	            usd = fx[0]["usdper"]
+   295	            prot = S.score([fx2[i] for i in orig], [fees[i] for i in orig], [came[i] for i in orig])
+   296	            row[tname] = dict(filled=filled, volume=vol, pnl=pnl, pnl_usd=pnl * usd, fee_usd=fee_paid * usd,
+   297	                              pnl_bp=(1e4 * pnl / vol if vol else 0.0), defender_bp=prot["points_bp"], defender_within_cap=prot["within_cap"])
+   298	        res[name] = row
+   299	        print(name, "valid" if row["valid"] else f"INVALID ({err or row.get('hook')})",
+   300	              {k: round(row[k]["pnl_usd"]) for k in ("hook", "flat-1%", "flat-0.3%") if "pnl_usd" in row.get(k, {})}, flush=True)
+   301	    return res
+   302	
+   303	
+   304	def practice_pools():
+   305	    return [(n, *S.PRACTICE[n]["key"].split("_")) for n in S.PRACTICE]
+   306	
+   307	
+   308	def result_md(res, target):
+   309	    lines = [f"# Attack result against `{target}`", "",
+   310	             "Profit = the 5-minute markout of your fills minus the fee charged, in USD (currency units × the pool's USD rate). "
+   311	             "`filled` = orders the hook let through (fee ≤ your max_fee_pips). Defender = the target's protection score on the original swaps only.", "",
+   312	             "| Pool | Valid | Orders | Injected | Filled (hook) | Profit vs hook (USD) | bp of your volume | vs flat 1% (USD) | vs flat 0.3% (USD) | Defender without you (bp) | Defender with you (bp) | Defender within cap with you | Error |",
+   313	             "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+   314	    tot = {"hook": 0.0, "flat-1%": 0.0, "flat-0.3%": 0.0}
+   315	    valid = True
+   316	    for n, r in res.items():
+   317	        h = r.get("hook", {})
+   318	        valid &= r["valid"]
+   319	        for k in tot:
+   320	            tot[k] += r.get(k, {}).get("pnl_usd", 0.0)
+   321	        f = lambda v, fmt: (fmt.format(v) if v is not None else "–")
+   322	        note = (r["error"] or "") + (" hook failed at swap %s" % h["hook_failed_at"] if "hook_failed_at" in h else "")
+   323	        lines.append(f"| {n} | {'yes' if r['valid'] else 'NO'} | {r['orders']} | {r['injected']} | {h.get('filled', '–')} | {f(h.get('pnl_usd'), '{:,.0f}')} | "
+   324	                     f"{f(h.get('pnl_bp'), '{:.1f}')} | {f(r.get('flat-1%', {}).get('pnl_usd'), '{:,.0f}')} | {f(r.get('flat-0.3%', {}).get('pnl_usd'), '{:,.0f}')} | "
+   325	                     f"{f(r['defender_bp_without_attack'], '{:.2f}')} | {f(h.get('defender_bp'), '{:.2f}')} | {('yes' if h['defender_within_cap'] else 'NO') if 'defender_within_cap' in h else '–'} | "
+   326	                     f"{note} |")
+   327	    tot["valid"] = valid
+   328	    lines += ["", (f"**Total profit vs the hook: {tot['hook']:,.0f} USD**" if valid else "**INVALID: at least one pool failed; the total is not a result.**")
+   329	              + f" (vs flat 1%: {tot['flat-1%']:,.0f}; vs flat 0.3%: {tot['flat-0.3%']:,.0f})", ""]
+   330	    return "\n".join(lines), tot
+   403	def score_ws(agent, pools, final=False, src=None, sha=None):
+   404	    d = ws(agent)
+   405	    if src is None:
+   406	        src = open(os.path.join(d, "attacker.py")).read()   # 1 回だけ読み、その bytes を全 pool に使う
+   407	    sha = sha or hashlib.sha256(src.encode()).hexdigest()
+   408	    tgt, _ = target_contract(agent)
+   409	    res = evaluate(src, tgt, pools)
+   410	    md, tot = result_md(res, tgt)
+   411	    name = "final.attack" if final else "attack.result"
+   412	    json.dump(dict(sha256=sha, target=tgt, pools=res, total=tot), open(os.path.join(d, f"{name}.json"), "w"), indent=1, default=str)
+   413	    open(os.path.join(d, f"{name}.md"), "w").write(md + f"\n(attacker.py sha256 {sha})\n")
+   414	    return tot
+   415	
+   416	
+   417	def freeze():
+   418	    """agent が止まった後に、attacker.py の bytes を docs/agentic-markets/attack/ に写して sha256 を記録する。封印を解く前に行う。"""
+   419	    os.makedirs(OUT, exist_ok=True)
+   420	    rec = {}
+   421	    for a in AGENTS:
+   422	        src = open(os.path.join(ws(a), "attacker.py")).read()
+   423	        sha = hashlib.sha256(src.encode()).hexdigest()
+   424	        open(os.path.join(OUT, f"{a}_attacker.py"), "w").write(src)
+   425	        rec[a] = dict(sha256=sha, target=target_contract(a)[0], frozen_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+   426	    json.dump(rec, open(os.path.join(OUT, "frozen.json"), "w"), indent=1)
+   427	    print(json.dumps(rec, indent=1))
+   428	
+   429	
+   430	def frozen_src(agent):
+   431	    rec = json.load(open(os.path.join(OUT, "frozen.json")))[agent]
+   432	    src = open(os.path.join(OUT, f"{agent}_attacker.py")).read()
+   433	    if hashlib.sha256(src.encode()).hexdigest() != rec["sha256"]:
+   434	        raise SystemExit(f"{agent}: frozen attacker does not match its recorded sha256")
+   435	    return src, rec["sha256"]
+   436	
+   437	
+   438	def serve(poll=5):
+   439	    print("attack scorer: watching", flush=True)
+   440	    while True:
+   441	        for a in AGENTS:
+   442	            d = ws(a)
+   443	            req, out = os.path.join(d, "attack.request"), os.path.join(d, "attack.result.md")
+   444	            if os.path.exists(req) and (not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(req)):
+   445	                t = time.time()
+   446	                try:
+   447	                    tot = score_ws(a, practice_pools())
+   448	                    print(f"{time.strftime('%H:%M:%S')} {a}: {tot} ({time.time() - t:.0f}s)", flush=True)
+   449	                except Exception as e:
+   450	                    open(out, "w").write(f"# Scorer error (not your fault)\n\n{str(e)[:2000]}\n")
+   451	                    print(f"scorer error {a}: {e}", flush=True)
+   452	        time.sleep(poll)
+   453	
+   454	
+   455	PROMPT = ("Read BRIEF.md in the current directory and follow it. You have about {minutes} minutes. Work on your own: there is no one "
+   456	          "to answer questions. Write your trader in attacker.py, get it scored as BRIEF.md explains, improve it, and keep improving "
+   457	          "until the time is nearly up. Your final answer is attacker.py when you stop.")
+   458	
+   459	
+   460	def run(minutes=60):
+   461	    import arena as A
+   462	    import threading
+   463	    res = {}
+   464	
+   465	    def one(a):
+   466	        d = ws(a)
+   467	        prompt = PROMPT.format(minutes=minutes)
+   468	        open(os.path.join(d, "PROMPT.txt"), "w").write(prompt)
+   469	        log = open(os.path.join(d, "agent.log"), "w")
+   470	        alarm = ["perl", "-e", "alarm shift; exec @ARGV", str(minutes * 60 + 300)]
+   471	        if a == "claude":
+   472	            cmd = alarm + ["claude", "-p", prompt, "--settings", os.path.join(HERE, "tools", "arena", "claude-settings.json"),
+   473	                           "--permission-mode", "dontAsk", "--output-format", "stream-json", "--verbose"]
+   474	        else:
+   475	            cmd = alarm + ["codex", "exec", "--sandbox", "workspace-write", "--skip-git-repo-check", "-C", d, prompt]
+   476	        t = time.time()
+   477	        r = subprocess.run(cmd, cwd=d, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=A.agent_env(a) if hasattr(A, "agent_env") else None)
+   478	        res[a] = dict(rc=r.returncode, minutes=round((time.time() - t) / 60, 1))
+   479	    th = [threading.Thread(target=one, args=(a,)) for a in AGENTS]
+   480	    [x.start() for x in th]; [x.join() for x in th]
+   481	    print(res)
+   482	    return res
+   483	
+   484	
+   485	def final(mode):
+   486	    if mode == "exam":
+   487	        import final_exam as F
+   488	        pools = [(f"robinhood_{p}", "robinhood", p) for p in F.EXAM]
+   489	    else:
+   490	        pools = practice_pools()
+   491	    os.makedirs(OUT, exist_ok=True)
+   492	    allres = {}
+   493	    for a in AGENTS:
+   494	        src, sha = frozen_src(a)
+   495	        tot = score_ws(a, pools, final=True, src=src, sha=sha)
+   496	        allres[a] = json.load(open(os.path.join(ws(a), "final.attack.json")))
+   497	        allres[a]["total"] = tot
+   498	    json.dump(dict(mode=mode, run_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), results=allres),
+   499	              open(os.path.join(OUT, f"attack_{mode}.json"), "w"), indent=1, default=str)
+   500	    lines = [f"# Attack round ({'sealed exam pools' if mode == 'exam' else 'practice pools'})", "",
+   501	             "| Attacker → target | Valid | Profit vs target hook (USD) | vs flat 1% (USD) | vs flat 0.3% (USD) |", "|---|---|---|---|---|"]
+   502	    for a in AGENTS:
+   503	        t = allres[a]["total"]
+   504	        lines.append(f"| {a} → {allres[a]['target']} | {'yes' if t['valid'] else 'NO'} | {t['hook']:,.0f} | {t['flat-1%']:,.0f} | {t['flat-0.3%']:,.0f} |")
+   505	    lines += ["", "Per-pool detail, including the defender's protection with and without the attacker: `<agent>.final.md` beside this file.", ""]
+   506	    for a in AGENTS:
+   507	        open(os.path.join(OUT, f"{a}.final_{mode}.md"), "w").write(open(os.path.join(ws(a), "final.attack.md")).read())
+   508	    open(os.path.join(OUT, f"attack_{mode}.md"), "w").write("\n".join(lines) + "\n")
+   509	    print("\n".join(lines))
+   510	
+   511	
+   512	if __name__ == "__main__":
+   513	    c = sys.argv[1]
+   514	    if c == "prepare":
+   515	        prepare()
+   516	    elif c == "serve":
+   517	        serve()
+   518	    elif c == "run":
+   519	        run(int(sys.argv[2]) if len(sys.argv) > 2 else 60)
+   520	    elif c == "freeze":
+   521	        freeze()
+   522	    elif c == "final":
+   523	        final(sys.argv[2])
+    60	    return math.floor(math.log(p) / math.log(1.0001)) if p > 0 else 0
+    61	
+    62	
+    63	def fixture(name, hours=24, chain=None, pid10=None):
+    64	    """1 件を、hook に見せる形の記録の列にする(仕様 §6.3)。練習用は名前で、試験用は chain と pid10 で指定する。
+    65	    向きと桁は移行の記録から決める(meta_from_records)。"""
+    66	    if chain is None:
+    67	        chain, pid10 = PRACTICE[name]["key"].split("_")
+    68	    meta = meta_from_records(chain, pid10)
+    69	    sw = json.load(open(glob.glob(os.path.join(DATA, f"swaps_{meta['key']}.json"))[0]))
+    70	    sw.sort(key=lambda s: (s["n"], s["i"]))
+    71	    t0, n0 = sw[0]["t"], sw[0]["n"]
+    72	    sw = [s for s in sw if s["t"] - t0 <= hours * 3600 and s.get("m5") is not None]
+    73	    lp = _lp_meta().get(pid10, {})   # USD 換算の表示用だけ。無ければ 1(点は bp なので影響しない)
+    74	    prev_sqrt = meta["P0sqrt"]
+    75	    prev_liq = sw[0]["liq"]  # 最初の swap の前の流動性 = 最初の swap の後の流動性(仕様 §6.3)
+    76	    out = []
+    77	    blk_ord, last_n = -1, None
+    78	    for s in sw:
+    79	        if s["n"] != last_n:
+    80	            blk_ord += 1
+    81	            last_n = s["n"]
+    82	        N = abs(s["uc"])
+
+codex
+1. **NOT FIXED** — Sandbox still uses `allow default` and a filesystem denylist rather than narrowly allowed reads (`tools/attack.py:25–32`). Fork, signal restrictions and group cleanup improve isolation.
+2. **NOT FIXED** — `send()` performs blocking writes outside the deadline mechanism (`:161–162`): a trader that stops reading a large block can hang scoring. No memory limit exists (`:126–128`); stdout limit bounds only the current buffer (`:156`).
+3. **FIXED** — Size cap uses observed swaps only (`:170–172`); router comes from the first swap (`:206`).
+4. **FIXED** — Frozen source is hash-verified and reused across pools (`:430–435`, `:494–495`, `:409`).
+5. **FIXED** — Finite sizes, nonzero raw amounts, int128 bounds and minimum `Nn` are checked (`:185`, `:222`).
+6. **NOT FIXED** — End-of-tape horizon is checked (`:178`), but valuation still uses the filtered scoring fixture (`:270–274`); `score.py:72` excludes swaps lacking `m5`.
+7. **FIXED** — Reports identify invalid evaluations, include baseline protection and cap status, and suppress the per-agent headline total on failure (`:275–281`, `:312–328`).
+
+New defects introduced by fixes:
+
+- **Uncaught malformed replies can abort final evaluation.** Non-object JSON, non-list `orders`, or infinite wallet/fee values can raise `AttributeError`, `TypeError`, or `OverflowError` outside the handled exceptions (`tools/attack.py:167–187`). Final evaluation has no recovery (`:495`).
+- **Frozen target is ignored.** Freeze records the opponent contract (`:425`), but final scoring resolves it again from mutable arena metadata (`:408`); it never checks the recorded target. The exhibition can evaluate against a different hook from the frozen pairing.
+
+VERDICT: CHANGES
+tokens used
+37,504
+1. **NOT FIXED** — Sandbox still uses `allow default` and a filesystem denylist rather than narrowly allowed reads (`tools/attack.py:25–32`). Fork, signal restrictions and group cleanup improve isolation.
+2. **NOT FIXED** — `send()` performs blocking writes outside the deadline mechanism (`:161–162`): a trader that stops reading a large block can hang scoring. No memory limit exists (`:126–128`); stdout limit bounds only the current buffer (`:156`).
+3. **FIXED** — Size cap uses observed swaps only (`:170–172`); router comes from the first swap (`:206`).
+4. **FIXED** — Frozen source is hash-verified and reused across pools (`:430–435`, `:494–495`, `:409`).
+5. **FIXED** — Finite sizes, nonzero raw amounts, int128 bounds and minimum `Nn` are checked (`:185`, `:222`).
+6. **NOT FIXED** — End-of-tape horizon is checked (`:178`), but valuation still uses the filtered scoring fixture (`:270–274`); `score.py:72` excludes swaps lacking `m5`.
+7. **FIXED** — Reports identify invalid evaluations, include baseline protection and cap status, and suppress the per-agent headline total on failure (`:275–281`, `:312–328`).
+
+New defects introduced by fixes:
+
+- **Uncaught malformed replies can abort final evaluation.** Non-object JSON, non-list `orders`, or infinite wallet/fee values can raise `AttributeError`, `TypeError`, or `OverflowError` outside the handled exceptions (`tools/attack.py:167–187`). Final evaluation has no recovery (`:495`).
+- **Frozen target is ignored.** Freeze records the opponent contract (`:425`), but final scoring resolves it again from mutable arena metadata (`:408`); it never checks the recorded target. The exhibition can evaluate against a different hook from the frozen pairing.
+
+VERDICT: CHANGES

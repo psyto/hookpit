@@ -324,3 +324,38 @@ ETHGlobal Agentic Markets(2026-12-03〜12-07 02:00 JST、Continuity 部門)用�
 - **Codex の sandbox は入れ子にできない**: `sandbox-exec` の中で Codex を動かすと、Codex が自分の sandbox を作れずコマンドが動かない(`sandbox_apply: Operation not permitted`)。Codex は自分の sandbox(`--sandbox workspace-write`)だけで動かす。12-03 に確かめた: その中ではインターネット(curl の終了コード 6)にも localhost(同 7)にも出られない。読み取りは全体にできるので、鍵は上のとおりファイルに置かない。Codex の agent には専用の `CODEX_HOME` を使わせる。
 - **主催者の Codex の会話**(r11): `~/.codex/sessions` に Robinhood のプール ID が出てくるファイルが 11 件あるが、取引ごとの答え(`m5` の値)は 0 件だった(12-03 に件数だけ数えた)。中身はファイルの一覧・仕様・レビュー。Claude Code の agent の sandbox では `~/.codex` も読めなくする。
 - **採点は sandbox の外の採点係が行う**: agent は作業場所に hook を書き、採点の依頼のファイルを置く。sandbox の外で動く採点係(`tools/arena.py`)が検査(`tools/check_hook.py`)と公式の再生(anvil、練習用 5 件)を行い、結果を作業場所に書き戻す。採点係が agent から受け取るのは hook のソースだけ。
+
+## 21. 攻撃の回(12-05、本人の決定。見せ場で、最終の順位は変えない)
+
+hook の大会が終わった後に 1 回だけ、agent に「相手の hook をすり抜けるトレーダー」を書かせ、リプレイの中で測る。agent が市場の守る側と攻める側の両方を担う。道具は `tools/attack.py`。
+
+- **組み合わせ**: Claude Code が Codex の第 6 世代の hook を攻め、Codex が Claude Code の第 6 世代の hook を攻める。両方 60 分、同時に動かす。隔離は世代と同じ(Claude Code は内蔵 sandbox、Codex は自前の sandbox、ネットワークなし)。
+- **トレーダー**: Python の `attacker.py`(class `Attacker`)。採点係は、市場の記録を 1 block ずつ標準入力で渡し、前の block への答えを受け取ってから次の block を渡す(未来は見えない)。渡すのは公開の情報だけ: 各 swap の origin・router・向き・量・前後の値段・流動性。edge と markout は渡さない。
+- **注文**: 1 block に最大 1 件。向き・量・財布(16 個から選ぶ。tx.origin になる)・受け入れる手数料の上限 `max_fee_pips`。
+  - 量は、その時点までに見えた swap の量の中央値の 1%〜100%。block ごとに過去だけから決めて渡す(Codex attack-r1-3: 1 日全体の中央値は未来の情報になる)。
+  - 注文は次の block の先頭に別の tx として入り、その pool の最初の swap の router を通る。
+  - 次の block が無い注文、5 分後が記録の終わりを越える注文、表せない量・埃の量(Nn < 1e6)は入れない(attack-r1-5・6)。
+- **測り方**:
+  - 注文は本物の EVM の hook を通る。hook はそれを `_observe` で見るので、学習して手数料を変えてよい。
+  - hook の手数料が上限を超えたら、その取引は起きない(ReplayManager の M2 の式に、E = ⌊max_fee·Nn/1e6⌋+1 を入れて表す。コントラクトは変えない)。
+  - 得 = 量 × (5 分後の値段 / 約定の値段 − 1) − 手数料。売りは向きが逆。5 分後の値段は、その時刻までの最後の記録の後の値段。
+  - トレーダーは値段を動かさない(小口の price-taker の近似)。
+  - 同じトレーダーを一律 1%・一律 0.3% に対しても測る(Python で、同じ式)。
+  - 守る側への影響として、元の swap だけでの守りの点と上限内かどうかを並べる。
+- **練習と本番**:
+  - 開発中の採点は練習用 5 件で行う(`attack.request` → `attack.result.md`)。
+  - 本番は、凍結した `attacker.py`(sha256 を記録)を、§20 の封印を解いた後の Robinhood の 6 件で測る。練習用の pool を覚えても本番では効かない。
+  - 封印は、攻撃の回の agent が全部止まった後に解く(Codex は全体を読めるため)。
+- **トレーダーの隔離**(attack-r1-1・2): 主催者の機械で agent の Python を動かすので、`sandbox-exec` の中で動かす。
+  - 禁止: ネットワーク、`/Users`・`/private/tmp`・`/private/var/folders`・`/Volumes` の読み取り(作業用の一時フォルダだけ許す)、書き込み、fork、python 以外の exec、他のプロセスへの signal。
+  - 1 件 600 秒(実時間は select で、CPU は RLIMIT_CPU で)。標準出力は 1 MB まで、標準エラーは裏で読み続ける。終わったらプロセスの group ごと止める。
+  - 12-05 に、上の全部が拒否され、numpy は使えることを、わざと試すトレーダーで確かめた。止まったままのトレーダーは時間切れで止まった。
+- **凍結**(attack-r1-4): agent が止まった後、封印を解く前に `tools/attack.py freeze` で `attacker.py` の bytes を `docs/agentic-markets/attack/` に写し、sha256 を記録する。本番はその bytes を 1 回だけ読み、sha256 を確かめてから全 pool に使う。
+- **報告**(attack-r1-7): 失敗した pool は「無効」と出し、合計を結果として扱わない。守る側の点は、攻撃なし・攻撃ありの両方と、上限内かどうかを出す。
+- **最終の順位(§20)は変えない**: 攻撃の結果は、hook の採点にも勝者の決定にも使わない。hook も変えない。
+- **Codex attack-r2 の後**: 返事の形が壊れていても、その pool を無効にするだけで評価は止めない。トレーダーへの書き込みも時間切れで止める。本番は凍結した組み合わせ(相手の hook の名前)をそのまま使う。
+- **受け入れた残り**(attack-r2、理由つき):
+  - sandbox は「全部許して、利用者のデータの場所を禁止」の形のまま。python とその部品の場所を全部許す一覧は壊れやすいため。読めるのはシステムのファイルと python の部品だけで、利用者のデータ・一時フォルダ・外部の volume は読めない。
+  - macOS ではメモリの上限(RLIMIT_AS)が効かないので、メモリを使い切るトレーダーは主催者の機械を遅くしうる。見せ場なので受け入れ、起きたら記録する。
+  - 5 分後の値段は、hook が見るのと同じ採点用の記録(`m5` の無い swap を除いた列)から取る。市場の定義を hook とトレーダーでそろえるため。記録の終わりから 5 分以内の注文は入れない。
+
