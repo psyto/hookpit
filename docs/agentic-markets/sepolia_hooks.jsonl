@@ -6,3 +6,5 @@
 {"contract": "H_codex_g2_689fae49", "address": "0x3ad06ef669ecf26b8becfad70c2309f587a170c0", "tx": "0x3217cee0d96225968d188546b08aed2be896f64724029850411b9c186362f8e1"}
 {"contract": "H_claude_g3_7d152db4", "address": "0xc3ba1fdff55a854e40e35ea033d894d36d9b70c0", "tx": "0x56bcd0f2f4696c557d0fb9fe56aa0f475a4c97627189d9b1390afe27692a3796"}
 {"contract": "H_codex_g3_5581d76d", "address": "0x29bf5ab603e23eee18295c86a073d1820dae70c0", "tx": "0xb96b1c8421bbdb150d1116713500f658d46ddae5f4f8a8675c71dfa4c8f36c3a"}
+{"contract": "H_claude_g4_5bd2b430", "address": "0x705f4e4bc8f1421cd435e2ebbda038cab2fbb0c0", "tx": "0x67bcdd60c42a2821ba9739684358388d4f95bb1e96a442eb2405079fad7b4cdd"}
+{"contract": "H_codex_g4_6cb924ad", "address": "0x33aa0360620ba00ded7ca74b29903cabce5e70c0", "tx": "0x423c886383760e04a36befaf517328099d8f92975e64f7e54b01e920ef92c4fa"}
