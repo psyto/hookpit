@@ -46,6 +46,7 @@ All are recorded in the spec (§18–§20), and each was reviewed by Codex befor
 
 - The organizer's Claude Code installation had the claude.ai **Claude Docs** connector (MCP) attached. The agent sessions inherited it: the `init` line of the logs for g0–g5 shows it as `connected` or `pending`. g6's resumed session shows no MCP servers.
 - The sandbox blocks the network for tools the agent runs. An MCP connector runs outside that sandbox, so it was a channel the sandbox did not cover.
+- **Its tools were denied from the start.** The agents' settings (`tools/arena/claude-settings.json`) deny `mcp__*`. That rule was in the first arena commit (`2aec84b`), before g0 ran.
 - **It was not used.** Across every Claude Code agent log (g0–g6, including the voided g1 runs and the resumed parts), there are **0 calls** to any `mcp__*` tool. Check: `grep -o '"name":"mcp__[^"]*"' docs/generations/g*/claude/agent*.log` returns nothing.
 - No generation is rerun. The final exam uses the g6 hooks as they are.
 
