@@ -95,7 +95,7 @@
     </div>
   </div>
 
-  <div id="final-wrap" hidden><h2>Final exam: sealed launch days from another chain</h2><div class="stage" id="final"></div></div>
+  <div id="final-wrap" hidden><h2>Final exam: sealed launch days from another chain no agent had seen</h2><div class="stage" id="final"></div></div>
   <div id="preview-wrap" hidden><h2>Next season preview: generation 7 keeps its own budget</h2><div class="stage" id="preview"></div></div>
 
   <div id="attack-wrap" hidden><h2>Attack round: each agent writes a trader to beat the other's hook</h2><div class="stage" id="attack"></div></div>
@@ -246,7 +246,7 @@ async function loadFinal() {
   const order = [...f.ids].sort((a, b) => (f.summary[b].avg_bp ?? -1e9) - (f.summary[a].avg_bp ?? -1e9));
   const poolKeys = Object.keys(f.pools);
   let h = (f.note
-    ? `<div style="color:var(--ink)"><b style="color:var(--oracle)">Final exam, unsealed: no winner.</b> ${f.note}</div>`
+    ? `<div style="color:var(--ink)"><b style="color:var(--oracle)">Final exam, unsealed.</b> On 5 launch days from a chain no agent had seen, both g6 hooks still protected LPs about 120 bp better than a flat 1% fee, but by charging ordinary traders 2.4–5.2%, over the 1% cap. No hook passed. <span class="k">(Formally there is no winner for a second reason too: one sealed pool has no migration record, and the pre-event rule says stop rather than guess. See DISCLOSURE A6.)</span></div>`
     : `<div style="color:var(--ink)"><b style="color:var(--oracle)">Final exam, unsealed.</b> Generation ${f.gen} on ${poolKeys.length} Robinhood Chain launch days no agent had seen. `
       + (f.winner ? `Winner: <b style="color:${col(f.winner)}">${f.winner}</b>.` : 'No winner.') + `</div>`)
     + `<table style="margin-top:10px"><tr><th>Hook</th><th class="num">Average (bp)</th><th>Within 1% cap</th>${poolKeys.map((k, n) => `<th class="num" title="${k}">#${n + 1}</th>`).join('')}</tr>`;
