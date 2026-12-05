@@ -6,10 +6,10 @@ hookpit is entered in the **Continuity** track. This file states what existed be
 
 | What | When | Evidence |
 |---|---|---|
-| Launch-day LP research: `REPORT.md` and the research scripts (`measure.py`, `replay_policies.py`, `catalog.py`, `logs.py`, `find_migration.py`, `newchains*.py`, `rh_*.py`, `rpc.py`, `run_measure.py`, `scan_rpc_auctions.py`, `tables.py`, `enrich.py`, `fetch_auctions.py`) | Written 2026-11-21 (file mtimes). First committed and pushed 2026-12-02 (commit `197713c`, pushed 07:06 UTC) | Commit message says so |
+| Launch-day LP research: `REPORT.md` and the research scripts (`measure.py`, `replay_policies.py`, `catalog.py`, `logs.py`, `find_migration.py`, `newchains*.py`, `rh_*.py`, `rpc.py`, `run_measure.py`, `scan_rpc_auctions.py`, `tables.py`, `enrich.py`, `fetch_auctions.py`) | Written 2026-11-21 (file mtimes). First committed and pushed 2026-12-02 (commit `50a9f1d`, pushed 07:06 UTC) | Commit message says so |
 | Raw data (about 350 MB, not in git) | Fetched 2026-11-21 from public RPCs | `DATA_SHA256.txt` |
-| `frontier.py` (shows that scoring by LP PnL alone is degenerate) | 2026-12-02 | Commit `62c24cb` |
-| Contest spec `docs/agentic-markets/spec.md`, v0 to v5 | 2026-12-02 | Commits `62c24cb` to `e510187` |
+| `frontier.py` (shows that scoring by LP PnL alone is degenerate) | 2026-12-02 | Commit `d3c6f99` |
+| Contest spec `docs/agentic-markets/spec.md`, v0 to v5 | 2026-12-02 | Commits `d3c6f99` to `37d4975` |
 | Codex adversarial reviews r1 to r6 | 2026-12-02 | `docs/reviews/` |
 | Sealed seed for the exam draw (secret; only its sha256 is published, in the spec) | 2026-12-02 | sha256 `b1f29aef…13eb` in spec §3.2 |
 | This file, `README.md`, `AI-USE.md`, the GitHub description | 2026-12-02 | This commit |
@@ -27,7 +27,7 @@ The last pre-event commit will be recorded by hash in the first amendment below,
 
 ### A1 — 2026-12-03 18:27 JST (09:27 UTC): boundary
 
-The last pre-event commit is **`364c3e66b671f223bbb745a13ae9dfb48dbfcd24`** (committed 2026-12-02 18:10 JST). Nothing was committed between then and this amendment. Every commit after this one is event work.
+The last pre-event commit is **`2a4ce3ff790c4d29b000dbaf5fc85fbe05d25841`** (committed 2026-12-02 18:10 JST). Nothing was committed between then and this amendment. Every commit after this one is event work.
 
 ### A2 — 2026-12-04: changes to the pre-event spec made during the event
 
@@ -46,7 +46,7 @@ All are recorded in the spec (§18–§20), and each was reviewed by Codex befor
 
 - The organizer's Claude Code installation had the claude.ai **Claude Docs** connector (MCP) attached. The agent sessions inherited it: the `init` line of the logs for g0–g5 shows it as `connected` or `pending`. g6's resumed session shows no MCP servers.
 - The sandbox blocks the network for tools the agent runs. An MCP connector runs outside that sandbox, so it was a channel the sandbox did not cover.
-- **Its tools were denied from the start.** The agents' settings (`tools/arena/claude-settings.json`) deny `mcp__*`. That rule was in the first arena commit (`2aec84b`), before g0 ran.
+- **Its tools were denied from the start.** The agents' settings (`tools/arena/claude-settings.json`) deny `mcp__*`. That rule was in the first arena commit (`f5db045`), before g0 ran.
 - **It was not used.** Across every Claude Code agent log (g0–g6, including the voided g1 runs and the resumed parts), there are **0 calls** to any `mcp__*` tool. Check: `grep -o '"name":"mcp__[^"]*"' docs/generations/g*/claude/agent*.log` returns nothing.
 - No generation is rerun. The final exam uses the g6 hooks as they are.
 
@@ -82,3 +82,10 @@ Codex's sandbox can read the whole disk (spec §20.1), so we counted what it act
 - **What the agents actually touched (counted from both g7 logs).** Mentions of `robinhood`, `final_exam`, `holdout`, `newchains`, `migr_`, `/.git`, `unseal`, `attack`, `_publish` and `src/hookpit`: 0 in both logs. No "Permission denied" from a locked path in either log. The other hits are benign: `hookpit-arena/_lib` (the shared Foundry libraries every workspace links to), and two lines in Claude Code's log naming its own session folder under `~/.claude/projects` (where Claude Code saves its own large tool outputs).
 - **Not lockable.** The organizer's conversation logs (`~/.claude/projects`) stay readable to Codex. The Codex g7 log has 0 mentions of `.claude/projects`.
 - **Runs.** Claude Code stopped by itself after 37.1 minutes; Codex used 59.8. Both exited normally. The final hooks are the last `src/Hook.sol` of each workspace (no fallback).
+
+### A8 — 2026-12-05: the history was rewritten once, to redact it before publication
+
+- **Why.** The repository was private during the event. Before making it public, we rewrote its history once with `git filter-repo`, and published the result as a new repository. GitHub can keep serving a repository's old commits by ID, so the old history was not made public; it stays in a private repository.
+- **What was removed.** The organizer's home path (now `~`); the names of the organizer's other, unrelated repositories (now `<other-project>`), including directory listings that showed them; the environment line at the start of each Claude Code agent log (skills, plugins, MCP servers); temporary-folder paths (now `$TMPDIR`); and the name of the testnet key folder (now `~/.testnet-keys`).
+- **What did not change.** Every commit is still there, with its original date and message: 66 commits, the same as before. Code, data, scores, agent prompts and every hook source are byte-for-byte the same, so every sha256 in `docs/generations.md` still matches.
+- **Commit IDs changed.** The rewrite gives every commit a new ID. The IDs in this file have been updated. The boundary commit given at registration, `364c3e66b671f223bbb745a13ae9dfb48dbfcd24`, is now **`2a4ce3ff790c4d29b000dbaf5fc85fbe05d25841`**. Raw review logs in `docs/reviews/` keep the IDs they were written with.
