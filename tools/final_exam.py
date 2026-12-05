@@ -22,6 +22,12 @@ ARENA = os.path.expanduser("~/hookpit-arena")
 OUT = os.path.join(HERE, "docs", "agentic-markets", "final_exam")
 
 
+NOTE_REF = ("There is no final winner. One of the 6 sealed pools (SLOP, 0x18f3778f) migrated through a non-standard strategy and its sealed "
+            "record has no migration (\"migr\": null), so its orientation and starting price cannot be assembled from records. Spec §20.1 "
+            "(approved before the event) says to stop without guessing and declare no winner in that case. The numbers below are the other "
+            "5 sealed pools, for reference only.")
+
+
 def sha256_file(p):
     h = hashlib.sha256()
     with open(p, "rb") as f:
@@ -74,6 +80,9 @@ def pools_for(mode):
     import score as S
     if mode == "exam":
         return [("robinhood", p) for p in EXAM]
+    if mode == "exam_reference":
+        # §20.1: SLOP(0x18f3778f)は移行の記録が無い("migr": null)ので試験は勝者なし。残り 5 件は参考として測る(順位ではない)
+        return [("robinhood", p) for p in EXAM if p != "0x18f3778f"]
     return [tuple(S.PRACTICE[n]["key"].split("_")) for n in S.PRACTICE]
 
 
@@ -116,16 +125,20 @@ def score_gen(gen, mode="exam"):
         summary[i] = dict(avg_bp=sum(r["points_bp"] for r in rs) / len(rs), ranked=all(r["within_cap"] for r in rs))
     table["summary"] = summary
     ranked = [e["id"] for e in entrants if summary[e["id"]]["ranked"]]
-    table["winner"] = max(ranked, key=lambda i: summary[i]["avg_bp"]) if ranked else None
+    table["winner"] = (max(ranked, key=lambda i: summary[i]["avg_bp"]) if ranked else None) if mode != "exam_reference" else None
+    if mode == "exam_reference":
+        table["leader_reference_only"] = max(ranked, key=lambda i: summary[i]["avg_bp"]) if ranked else None
+        table["note"] = NOTE_REF
     os.makedirs(OUT, exist_ok=True)
-    name = "final_exam" if mode == "exam" else "rehearsal_on_practice"
+    name = {"exam": "final_exam", "exam_reference": "final_exam_reference"}.get(mode, "rehearsal_on_practice")
     json.dump(table, open(os.path.join(OUT, f"{name}.json"), "w"), indent=1, default=str)
-    lines = [f"# {'Final exam' if mode == 'exam' else 'Rehearsal (practice pools)'}: generation {gen}", "",
+    title = {"exam": "Final exam", "exam_reference": "Final exam: NO WINNER. Reference results on 5 of the 6 sealed pools (not a ranking)"}.get(mode, "Rehearsal (practice pools)")
+    lines = [f"# {title}: generation {gen}", ""] + ([NOTE_REF, ""] if mode == "exam_reference" else []) + [
              "| Hook | Average protection (bp) | Within cap in every pool |", "|---|---|---|"]
     for i in ids:
         s = summary[i]
         lines.append(f"| {i} | {s['avg_bp']:.2f} | {'yes' if s['ranked'] else 'no'} |" if s["avg_bp"] is not None else f"| {i} | disqualified | no |")
-    lines += ["", f"Winner: **{table['winner']}**" if table["winner"] else "No winner (no ranked entrant).", "",
+    lines += ["", f"Winner: **{table['winner']}**" if table["winner"] else ("No winner (spec §20.1). Highest average on the 5 reference pools: " + str(table.get("leader_reference_only")) if mode == "exam_reference" else "No winner (no ranked entrant)."), "",
               "| Pool | Swaps | " + " | ".join(ids) + " |", "|---|---|" + "---|" * len(ids)]
     for k, p in table["pools"].items():
         lines.append(f"| {k} | {p['swaps']} | " + " | ".join(
@@ -133,11 +146,11 @@ def score_gen(gen, mode="exam"):
             for i in ids) + " |")
     open(os.path.join(OUT, f"{name}.md"), "w").write("\n".join(lines) + "\n")
     # デモのページ用の小さい版(本番だけ site/data/final_exam.json、稽古は scratch に)
-    site = dict(mode=mode, gen=gen, run_at=table["run_at"], winner=table["winner"], ids=ids,
+    site = dict(mode=mode, gen=gen, run_at=table["run_at"], winner=table["winner"], ids=ids, note=table.get("note"),
                 summary={i: dict(avg_bp=summary[i]["avg_bp"], ranked=summary[i]["ranked"]) for i in ids},
                 pools={k: dict(swaps=p["swaps"], bp={i: (round(p["results"][i]["points_bp"], 2) if "points_bp" in p["results"][i] else None) for i in ids})
                        for k, p in table["pools"].items()})
-    sp = os.path.join(HERE, "site", "data", "final_exam.json") if mode == "exam" else os.path.join(OUT, "rehearsal_site.json")
+    sp = os.path.join(HERE, "site", "data", "final_exam.json") if mode in ("exam", "exam_reference") else os.path.join(OUT, "rehearsal_site.json")
     json.dump(site, open(sp, "w"), indent=1)
     print("\n".join(lines[:4 + len(ids) + 2]))
 
@@ -148,5 +161,7 @@ if __name__ == "__main__":
         unseal()
     elif cmd == "score":
         score_gen(int(sys.argv[2]), "exam")
+    elif cmd == "reference":
+        score_gen(int(sys.argv[2]), "exam_reference")
     elif cmd == "rehearse":
         score_gen(int(sys.argv[2]), "practice")

@@ -1,0 +1,17 @@
+robinhood 0x0e13a8f9 10715 {'flat-1%': -652.8, 'flat-0.3%': -696.92, 'oracle': -255.11, 'claude-g6': -551.76, 'codex-g6': -551.28}
+Traceback (most recent call last):
+  File "~/src/hookpit/tools/final_exam.py", line 150, in <module>
+    score_gen(int(sys.argv[2]), "exam")
+  File "~/src/hookpit/tools/final_exam.py", line 92, in score_gen
+    fx = S.fixture(None, chain=chain, pid10=pid)   # 向きと桁は移行の記録から。無ければ止まる
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/src/hookpit/score.py", line 68, in fixture
+    meta = meta_from_records(chain, pid10)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/src/hookpit/score.py", line 121, in meta_from_records
+    a, m = migr_record(chain, pid10)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/src/hookpit/score.py", line 112, in migr_record
+    raise KeyError(f"{chain} {pid10}: no migration record")
+KeyError: 'robinhood 0x18f3778f: no migration record'
+score_rc=1

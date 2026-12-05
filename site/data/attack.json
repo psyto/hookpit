@@ -1,0 +1,137 @@
+{
+ "mode": "exam",
+ "results": {
+  "claude": {
+   "target": "H_codex_g6_3c16e82a",
+   "total": {
+    "hook": 6606.247352559292,
+    "flat-1%": 0.0,
+    "flat-0.3%": 7823.237708375238,
+    "valid": true
+   },
+   "pools": {
+    "robinhood_0x0e13a8f9": {
+     "valid": true,
+     "filled": 1375,
+     "orders": 3909,
+     "pnl_usd": 6614.9134218699855,
+     "flat1": 0.0,
+     "flat03": 7842.63631518742,
+     "def_without": -551.2820688506768,
+     "def_with": -542.6502716328,
+     "def_cap": false
+    },
+    "robinhood_0x49880df7": {
+     "valid": true,
+     "filled": 1111,
+     "orders": 2184,
+     "pnl_usd": -6.930712965727672,
+     "flat1": 0.0,
+     "flat03": -14.145970621160487,
+     "def_without": -340.02317545789293,
+     "def_with": -347.87991502315,
+     "def_cap": false
+    },
+    "robinhood_0x57210a17": {
+     "valid": true,
+     "filled": 1490,
+     "orders": 3705,
+     "pnl_usd": 2.1179365239038854,
+     "flat1": 0.0,
+     "flat03": 6.557708159127619,
+     "def_without": 201.8297524033103,
+     "def_with": 222.5051626257141,
+     "def_cap": false
+    },
+    "robinhood_0x57296bbb": {
+     "valid": true,
+     "filled": 2914,
+     "orders": 5612,
+     "pnl_usd": -3.140756320845022,
+     "flat1": 0.0,
+     "flat03": -12.271364370575956,
+     "def_without": -149.381108790446,
+     "def_with": -137.38862259672487,
+     "def_cap": false
+    },
+    "robinhood_0x9339210b": {
+     "valid": true,
+     "filled": 1181,
+     "orders": 3121,
+     "pnl_usd": -0.7125365480250672,
+     "flat1": 0.0,
+     "flat03": 0.4610200204268464,
+     "def_without": -79.30055310153969,
+     "def_with": -85.38951810858362,
+     "def_cap": false
+    }
+   }
+  },
+  "codex": {
+   "target": "H_claude_g6_a9faabe3",
+   "total": {
+    "hook": 1.2943832486726945,
+    "flat-1%": 4.711785752176368,
+    "flat-0.3%": 4.988859786829237,
+    "valid": true
+   },
+   "pools": {
+    "robinhood_0x0e13a8f9": {
+     "valid": true,
+     "filled": 0,
+     "orders": 0,
+     "pnl_usd": 0.0,
+     "flat1": 0.0,
+     "flat03": 0.0,
+     "def_without": -551.7606279482372,
+     "def_with": -551.7606279482372,
+     "def_cap": false
+    },
+    "robinhood_0x49880df7": {
+     "valid": true,
+     "filled": 72,
+     "orders": 72,
+     "pnl_usd": -1.9595349300569043,
+     "flat1": -0.9670839413911377,
+     "flat03": -0.8886698654339286,
+     "def_without": -339.3685285479512,
+     "def_with": -342.10079981649596,
+     "def_cap": false
+    },
+    "robinhood_0x57210a17": {
+     "valid": true,
+     "filled": 0,
+     "orders": 0,
+     "pnl_usd": 0.0,
+     "flat1": 0.0,
+     "flat03": 0.0,
+     "def_without": 196.860756234927,
+     "def_with": 196.860756234927,
+     "def_cap": false
+    },
+    "robinhood_0x57296bbb": {
+     "valid": true,
+     "filled": 559,
+     "orders": 559,
+     "pnl_usd": 3.2539181787295988,
+     "flat1": 5.678869693567506,
+     "flat03": 5.877529652263165,
+     "def_without": -149.65983720318613,
+     "def_with": -154.57783840146936,
+     "def_cap": false
+    },
+    "robinhood_0x9339210b": {
+     "valid": true,
+     "filled": 0,
+     "orders": 0,
+     "pnl_usd": 0.0,
+     "flat1": 0.0,
+     "flat03": 0.0,
+     "def_without": -84.54537607691393,
+     "def_with": -84.54537607691393,
+     "def_cap": false
+    }
+   }
+  }
+ }
+}

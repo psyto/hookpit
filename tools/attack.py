@@ -497,7 +497,8 @@ def run(minutes=60, agents=AGENTS):
 def final(mode):
     if mode == "exam":
         import final_exam as F
-        pools = [(f"robinhood_{p}", "robinhood", p) for p in F.EXAM]
+        # SLOP は移行の記録が無く組み立てられない(§20.1 と同じ理由)。残り 5 件で測る
+        pools = [(f"robinhood_{p}", "robinhood", p) for p in F.EXAM if p != "0x18f3778f"]
     else:
         pools = practice_pools()
     os.makedirs(OUT, exist_ok=True)
@@ -509,7 +510,7 @@ def final(mode):
         allres[a]["total"] = tot
     json.dump(dict(mode=mode, run_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), results=allres),
               open(os.path.join(OUT, f"attack_{mode}.json"), "w"), indent=1, default=str)
-    lines = [f"# Attack round ({'sealed exam pools' if mode == 'exam' else 'practice pools'})", "",
+    lines = [f"# Attack round ({'5 of the 6 sealed exam pools; SLOP has no migration record' if mode == 'exam' else 'practice pools'})", "",
              "| Attacker → target | Valid | Profit vs target hook (USD) | vs flat 1% (USD) | vs flat 0.3% (USD) |", "|---|---|---|---|---|"]
     for a in AGENTS:
         t = allres[a]["total"]

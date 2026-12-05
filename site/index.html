@@ -243,8 +243,10 @@ async function loadFinal() {
   const fmt = v => v === null || v === undefined ? 'DQ' : (v > 0 ? '+' : '') + v.toFixed(2);
   const order = [...f.ids].sort((a, b) => (f.summary[b].avg_bp ?? -1e9) - (f.summary[a].avg_bp ?? -1e9));
   const poolKeys = Object.keys(f.pools);
-  let h = `<div style="color:var(--ink)"><b style="color:var(--oracle)">Final exam, unsealed.</b> Generation ${f.gen} on ${poolKeys.length} Robinhood Chain launch days no agent had seen. `
-    + (f.winner ? `Winner: <b style="color:${col(f.winner)}">${f.winner}</b>.` : 'No winner.') + `</div>`
+  let h = f.note
+    ? `<div style="color:var(--ink)"><b style="color:var(--oracle)">Final exam, unsealed: no winner.</b> ${f.note}</div>`
+    : `<div style="color:var(--ink)"><b style="color:var(--oracle)">Final exam, unsealed.</b> Generation ${f.gen} on ${poolKeys.length} Robinhood Chain launch days no agent had seen. `
+      + (f.winner ? `Winner: <b style="color:${col(f.winner)}">${f.winner}</b>.` : 'No winner.') + `</div>`
     + `<table style="margin-top:10px"><tr><th>Hook</th><th class="num">Average (bp)</th>${poolKeys.map((k, n) => `<th class="num" title="${k}">#${n + 1}</th>`).join('')}</tr>`;
   for (const i of order) {
     h += `<tr><td style="white-space:nowrap"><span class="dot" style="background:${col(i)}"></span>${i}${i === f.winner ? ' ★' : ''}</td><td class="num"><b>${fmt(f.summary[i].avg_bp)}</b></td>`

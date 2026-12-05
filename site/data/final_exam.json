@@ -1,0 +1,88 @@
+{
+ "mode": "exam_reference",
+ "gen": 6,
+ "run_at": "2026-12-05T00:12:29.570332+00:00",
+ "winner": null,
+ "ids": [
+  "flat-1%",
+  "flat-0.3%",
+  "oracle",
+  "claude-g6",
+  "codex-g6"
+ ],
+ "note": "There is no final winner. One of the 6 sealed pools (SLOP, 0x18f3778f) migrated through a non-standard strategy and its sealed record has no migration (\"migr\": null), so its orientation and starting price cannot be assembled from records. Spec \u00a720.1 (approved before the event) says to stop without guessing and declare no winner in that case. The numbers below are the other 5 sealed pools, for reference only.",
+ "summary": {
+  "flat-1%": {
+   "avg_bp": -308.47544674368044,
+   "ranked": true
+  },
+  "flat-0.3%": {
+   "avg_bp": -349.8186337315853,
+   "ranked": true
+  },
+  "oracle": {
+   "avg_bp": 81.6727497852471,
+   "ranked": true
+  },
+  "claude-g6": {
+   "avg_bp": -185.6947227082723,
+   "ranked": false
+  },
+  "codex-g6": {
+   "avg_bp": -183.631430759449,
+   "ranked": false
+  }
+ },
+ "pools": {
+  "robinhood_0x0e13a8f9": {
+   "swaps": 10715,
+   "bp": {
+    "flat-1%": -652.8,
+    "flat-0.3%": -696.92,
+    "oracle": -255.11,
+    "claude-g6": -551.76,
+    "codex-g6": -551.28
+   }
+  },
+  "robinhood_0x49880df7": {
+   "swaps": 5095,
+   "bp": {
+    "flat-1%": -457.61,
+    "flat-0.3%": -503.01,
+    "oracle": -89.54,
+    "claude-g6": -339.37,
+    "codex-g6": -340.02
+   }
+  },
+  "robinhood_0x57210a17": {
+   "swaps": 8372,
+   "bp": {
+    "flat-1%": 11.47,
+    "flat-0.3%": -25.7,
+    "oracle": 394.71,
+    "claude-g6": 196.86,
+    "codex-g6": 201.83
+   }
+  },
+  "robinhood_0x57296bbb": {
+   "swaps": 9439,
+   "bp": {
+    "flat-1%": -223.75,
+    "flat-0.3%": -263.45,
+    "oracle": 188.5,
+    "claude-g6": -149.66,
+    "codex-g6": -149.38
+   }
+  },
+  "robinhood_0x9339210b": {
+   "swaps": 6594,
+   "bp": {
+    "flat-1%": -219.69,
+    "flat-0.3%": -260.0,
+    "oracle": 169.8,
+    "claude-g6": -84.55,
+    "codex-g6": -79.3
+   }
+  }
+ }
+}

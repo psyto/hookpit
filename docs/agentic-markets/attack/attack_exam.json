@@ -1,0 +1,410 @@
+{
+ "mode": "exam",
+ "run_at": "2026-12-05T01:13:51Z",
+ "results": {
+  "claude": {
+   "sha256": "361b7cdc8f320489a43df563cd6dd2d3faaa2885107c2f9750c60e5d16cc2ed9",
+   "target": "H_codex_g6_3c16e82a",
+   "pools": {
+    "robinhood_0x0e13a8f9": {
+     "orders": 3909,
+     "injected": 3909,
+     "rejected": 0,
+     "error": null,
+     "valid": true,
+     "defender_bp_without_attack": -551.2820688506768,
+     "hook": {
+      "filled": 1375,
+      "volume": 170266.04958299975,
+      "pnl": 6614.9134218699855,
+      "pnl_usd": 6614.9134218699855,
+      "fee_usd": 510.7981487489993,
+      "pnl_bp": 388.50454556681353,
+      "defender_bp": -542.6502716328,
+      "defender_within_cap": false
+     },
+     "flat-1%": {
+      "filled": 0,
+      "volume": 0.0,
+      "pnl": 0.0,
+      "pnl_usd": 0.0,
+      "fee_usd": 0.0,
+      "pnl_bp": 0.0,
+      "defender_bp": -652.7976513212782,
+      "defender_within_cap": true
+     },
+     "flat-0.3%": {
+      "filled": 3909,
+      "volume": 482160.0398154983,
+      "pnl": 7842.63631518742,
+      "pnl_usd": 7842.63631518742,
+      "fee_usd": 1446.480119446482,
+      "pnl_bp": 162.65628977026915,
+      "defender_bp": -696.9189262101095,
+      "defender_within_cap": true
+     }
+    },
+    "robinhood_0x49880df7": {
+     "orders": 2184,
+     "injected": 2184,
+     "rejected": 0,
+     "error": null,
+     "valid": true,
+     "defender_bp_without_attack": -340.02317545789293,
+     "hook": {
+      "filled": 1111,
+      "volume": 71.71501465573749,
+      "pnl": -6.930712965727672,
+      "pnl_usd": -6.930712965727672,
+      "fee_usd": 0.215145043967212,
+      "pnl_bp": -966.4242556454928,
+      "defender_bp": -347.87991502315,
+      "defender_within_cap": false
+     },
+     "flat-1%": {
+      "filled": 0,
+      "volume": 0.0,
+      "pnl": 0.0,
+      "pnl_usd": 0.0,
+      "fee_usd": 0.0,
+      "pnl_bp": 0.0,
+      "defender_bp": -457.6066757115956,
+      "defender_within_cap": true
+     },
+     "flat-0.3%": {
+      "filled": 2184,
+      "volume": 147.70749466764397,
+      "pnl": -14.145970621160487,
+      "pnl_usd": -14.145970621160487,
+      "fee_usd": 0.44312248400293003,
+      "pnl_bp": -957.7016151408077,
+      "defender_bp": -503.01195190401785,
+      "defender_within_cap": true
+     }
+    },
+    "robinhood_0x57210a17": {
+     "orders": 3705,
+     "injected": 3705,
+     "rejected": 0,
+     "error": null,
+     "valid": true,
+     "defender_bp_without_attack": 201.8297524033103,
+     "hook": {
+      "filled": 1490,
+      "volume": 38.12835335329541,
+      "pnl": 2.1179365239038854,
+      "pnl_usd": 2.1179365239038854,
+      "fee_usd": 0.11438506005988643,
+      "pnl_bp": 555.475476289047,
+      "defender_bp": 222.5051626257141,
+      "defender_within_cap": false
+     },
+     "flat-1%": {
+      "filled": 0,
+      "volume": 0.0,
+      "pnl": 0.0,
+      "pnl_usd": 0.0,
+      "fee_usd": 0.0,
+      "pnl_bp": 0.0,
+      "defender_bp": 11.467997741881575,
+      "defender_within_cap": true
+     },
+     "flat-0.3%": {
+      "filled": 3705,
+      "volume": 99.42968741000504,
+      "pnl": 6.557708159127619,
+      "pnl_usd": 6.557708159127619,
+      "fee_usd": 0.2982890622300198,
+      "pnl_bp": 659.5322111480111,
+      "defender_bp": -25.704102367491174,
+      "defender_within_cap": true
+     }
+    },
+    "robinhood_0x57296bbb": {
+     "orders": 5612,
+     "injected": 5612,
+     "rejected": 0,
+     "error": null,
+     "valid": true,
+     "defender_bp_without_attack": -149.381108790446,
+     "hook": {
+      "filled": 2914,
+      "volume": 61.44835398134406,
+      "pnl": -3.140756320845022,
+      "pnl_usd": -3.140756320845022,
+      "fee_usd": 0.18434506194403774,
+      "pnl_bp": -511.12131039320707,
+      "defender_bp": -137.38862259672487,
+      "defender_within_cap": false
+     },
+     "flat-1%": {
+      "filled": 0,
+      "volume": 0.0,
+      "pnl": 0.0,
+      "pnl_usd": 0.0,
+      "fee_usd": 0.0,
+      "pnl_bp": 0.0,
+      "defender_bp": -223.74794363670182,
+      "defender_within_cap": true
+     },
+     "flat-0.3%": {
+      "filled": 5612,
+      "volume": 118.55418467549589,
+      "pnl": -12.271364370575956,
+      "pnl_usd": -12.271364370575956,
+      "fee_usd": 0.35566255402644964,
+      "pnl_bp": -1035.084877363451,
+      "defender_bp": -263.4542586510681,
+      "defender_within_cap": true
+     }
+    },
+    "robinhood_0x9339210b": {
+     "orders": 3121,
+     "injected": 3121,
+     "rejected": 0,
+     "error": null,
+     "valid": true,
+     "defender_bp_without_attack": -79.30055310153969,
+     "hook": {
+      "filled": 1181,
+      "volume": 44.03698903757374,
+      "pnl": -0.7125365480250672,
+      "pnl_usd": -0.7125365480250672,
+      "fee_usd": 0.13211096711272086,
+      "pnl_bp": -161.80410232341467,
+      "defender_bp": -85.38951810858362,
+      "defender_within_cap": false
+     },
+     "flat-1%": {
+      "filled": 0,
+      "volume": 0.0,
+      "pnl": 0.0,
+      "pnl_usd": 0.0,
+      "fee_usd": 0.0,
+      "pnl_bp": 0.0,
+      "defender_bp": -219.6929607907082,
+      "defender_within_cap": true
+     },
+     "flat-0.3%": {
+      "filled": 3121,
+      "volume": 124.01885022117231,
+      "pnl": 0.4610200204268464,
+      "pnl_usd": 0.4610200204268464,
+      "fee_usd": 0.3720565506635174,
+      "pnl_bp": 37.173382885317366,
+      "defender_bp": -260.00392952523987,
+      "defender_within_cap": true
+     }
+    }
+   },
+   "total": {
+    "hook": 6606.247352559292,
+    "flat-1%": 0.0,
+    "flat-0.3%": 7823.237708375238,
+    "valid": true
+   }
+  },
+  "codex": {
+   "sha256": "bf426e318f0aae8ca649fdf51bffba2c82d1b5843289d18ffe8250db5ef44ac7",
+   "target": "H_claude_g6_a9faabe3",
+   "pools": {
+    "robinhood_0x0e13a8f9": {
+     "orders": 0,
+     "injected": 0,
+     "rejected": 0,
+     "error": null,
+     "valid": true,
+     "defender_bp_without_attack": -551.7606279482372,
+     "hook": {
+      "filled": 0,
+      "volume": 0.0,
+      "pnl": 0.0,
+      "pnl_usd": 0.0,
+      "fee_usd": 0.0,
+      "pnl_bp": 0.0,
+      "defender_bp": -551.7606279482372,
+      "defender_within_cap": false
+     },
+     "flat-1%": {
+      "filled": 0,
+      "volume": 0.0,
+      "pnl": 0.0,
+      "pnl_usd": 0.0,
+      "fee_usd": 0.0,
+      "pnl_bp": 0.0,
+      "defender_bp": -652.7976513212782,
+      "defender_within_cap": true
+     },
+     "flat-0.3%": {
+      "filled": 0,
+      "volume": 0.0,
+      "pnl": 0.0,
+      "pnl_usd": 0.0,
+      "fee_usd": 0.0,
+      "pnl_bp": 0.0,
+      "defender_bp": -696.9189262101095,
+      "defender_within_cap": true
+     }
+    },
+    "robinhood_0x49880df7": {
+     "orders": 72,
+     "injected": 72,
+     "rejected": 0,
+     "error": null,
+     "valid": true,
+     "defender_bp_without_attack": -339.3685285479512,
+     "hook": {
+      "filled": 72,
+      "volume": 11.2020108510299,
+      "pnl": -1.9595349300569043,
+      "pnl_usd": -1.9595349300569043,
+      "fee_usd": 1.1044710971760654,
+      "pnl_bp": -1749.2706944456734,
+      "defender_bp": -342.10079981649596,
+      "defender_within_cap": false
+     },
+     "flat-1%": {
+      "filled": 72,
+      "volume": 11.2020108510299,
+      "pnl": -0.9670839413911377,
+      "pnl_usd": -0.9670839413911377,
+      "fee_usd": 0.11202010851029892,
+      "pnl_bp": -863.3128053988852,
+      "defender_bp": -457.6066757115956,
+      "defender_within_cap": true
+     },
+     "flat-0.3%": {
+      "filled": 72,
+      "volume": 11.2020108510299,
+      "pnl": -0.8886698654339286,
+      "pnl_usd": -0.8886698654339286,
+      "fee_usd": 0.03360603255308971,
+      "pnl_bp": -793.3128053988853,
+      "defender_bp": -503.01195190401785,
+      "defender_within_cap": true
+     }
+    },
+    "robinhood_0x57210a17": {
+     "orders": 0,
+     "injected": 0,
+     "rejected": 0,
+     "error": null,
+     "valid": true,
+     "defender_bp_without_attack": 196.860756234927,
+     "hook": {
+      "filled": 0,
+      "volume": 0.0,
+      "pnl": 0.0,
+      "pnl_usd": 0.0,
+      "fee_usd": 0.0,
+      "pnl_bp": 0.0,
+      "defender_bp": 196.860756234927,
+      "defender_within_cap": false
+     },
+     "flat-1%": {
+      "filled": 0,
+      "volume": 0.0,
+      "pnl": 0.0,
+      "pnl_usd": 0.0,
+      "fee_usd": 0.0,
+      "pnl_bp": 0.0,
+      "defender_bp": 11.467997741881575,
+      "defender_within_cap": true
+     },
+     "flat-0.3%": {
+      "filled": 0,
+      "volume": 0.0,
+      "pnl": 0.0,
+      "pnl_usd": 0.0,
+      "fee_usd": 0.0,
+      "pnl_bp": 0.0,
+      "defender_bp": -25.704102367491174,
+      "defender_within_cap": true
+     }
+    },
+    "robinhood_0x57296bbb": {
+     "orders": 559,
+     "injected": 559,
+     "rejected": 0,
+     "error": null,
+     "valid": true,
+     "defender_bp_without_attack": -149.65983720318613,
+     "hook": {
+      "filled": 559,
+      "volume": 28.37999409938019,
+      "pnl": 3.2539181787295988,
+      "pnl_usd": 3.2539181787295988,
+      "fee_usd": 2.708751455831707,
+      "pnl_bp": 1146.5535078461003,
+      "defender_bp": -154.57783840146936,
+      "defender_within_cap": false
+     },
+     "flat-1%": {
+      "filled": 559,
+      "volume": 28.37999409938019,
+      "pnl": 5.678869693567506,
+      "pnl_usd": 5.678869693567506,
+      "fee_usd": 0.2837999409938026,
+      "pnl_bp": 2001.0115836111222,
+      "defender_bp": -223.74794363670182,
+      "defender_within_cap": true
+     },
+     "flat-0.3%": {
+      "filled": 559,
+      "volume": 28.37999409938019,
+      "pnl": 5.877529652263165,
+      "pnl_usd": 5.877529652263165,
+      "fee_usd": 0.0851399822981413,
+      "pnl_bp": 2071.0115836111213,
+      "defender_bp": -263.4542586510681,
+      "defender_within_cap": true
+     }
+    },
+    "robinhood_0x9339210b": {
+     "orders": 0,
+     "injected": 0,
+     "rejected": 0,
+     "error": null,
+     "valid": true,
+     "defender_bp_without_attack": -84.54537607691393,
+     "hook": {
+      "filled": 0,
+      "volume": 0.0,
+      "pnl": 0.0,
+      "pnl_usd": 0.0,
+      "fee_usd": 0.0,
+      "pnl_bp": 0.0,
+      "defender_bp": -84.54537607691393,
+      "defender_within_cap": false
+     },
+     "flat-1%": {
+      "filled": 0,
+      "volume": 0.0,
+      "pnl": 0.0,
+      "pnl_usd": 0.0,
+      "fee_usd": 0.0,
+      "pnl_bp": 0.0,
+      "defender_bp": -219.6929607907082,
+      "defender_within_cap": true
+     },
+     "flat-0.3%": {
+      "filled": 0,
+      "volume": 0.0,
+      "pnl": 0.0,
+      "pnl_usd": 0.0,
+      "fee_usd": 0.0,
+      "pnl_bp": 0.0,
+      "defender_bp": -260.00392952523987,
+      "defender_within_cap": true
+     }
+    }
+   },
+   "total": {
+    "hook": 1.2943832486726945,
+    "flat-1%": 4.711785752176368,
+    "flat-0.3%": 4.988859786829237,
+    "valid": true
+   }
+  }
+ }
+}
