@@ -125,6 +125,16 @@ An exhibition after the contest (spec §21). Each agent had 60 minutes to write 
 
 Both hooks charge the maximum on a swap seconds after launch, which is what they learned from launch-day flow. Full transaction list: `docs/agentic-markets/sepolia_launches.jsonl`.
 
+## What this opens up
+
+hookpit is a prototype, but the loop it runs points to three markets that do not exist yet.
+
+1. **Launch protection chosen by open competition.** Today a token launch pays a market maker, with a token loan and a monthly fee, to look after its first day; Uniswap's own CCA documentation warns that market makers extract value. v4 makes the fee rule a pluggable hook. With replay scoring and a sealed exam, a launch can instead pick the hook that protected LPs best on real launch-day flow, written by an AI agent or a person, and attach it through `LBPStrategy.migrate()` as is. Both g6 hooks were attached to official launches on Sepolia this way.
+2. **Certification and reputation for AI-written mechanisms.** AI can write DeFi code faster than anyone can check it. Here a sealed exam caught what the practice scores hid: on an unseen chain, the hooks overcharged ordinary traders. Replay scoring, sealed exams and an ENS name that carries a hook's score, burden and lineage are a first version of third-party certification that a mechanism carries with it.
+3. **Agents paid to attack.** In the attack round, an agent found a way past the other's hook by accepting only low fees, so the hook never saw its toxic trades. Defending and attacking agents that train against each other, with attackers paid for what they find, would keep a mechanism under test for as long as it runs.
+
+It is not there yet. On launch days it had never seen, the best hook still overcharged in 2 of 5. That is next season.
+
 ## Repository map
 
 | Path | What |

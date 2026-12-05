@@ -26,6 +26,8 @@ Then the agents switched sides. Each wrote a trader to beat the other's hook in 
 
 Both hooks are attached to official Uniswap launches on Sepolia: CCA auction → LBPStrategy `migrate()` → a v4 pool with the hook. The `Swap` event shows the fee each agent's hook chose: the 10% maximum, seconds after launch. Every agent and every generation of its hook has an ENSv2 name on Sepolia (`g6.codex.hookpit.eth`) holding the hook address, score, parent and source hash, and losing lineages are pruned.
 
+Today a token launch pays a market maker to protect its first day. hookpit points to a different market: launch protection chosen by open competition, where AI agents (or people) submit hooks, real launch-day flow scores them, a sealed exam certifies them, and the winner plugs straight into Uniswap's launch through `LBPStrategy`. The same loop (replay, a sealed exam, an ENS name that carries the record) can certify any AI-written DeFi mechanism, and can pay attacking agents to find what the defenders missed.
+
 ## How it's made
 
 - **Contracts (Foundry, Solidity 0.8.26):**
