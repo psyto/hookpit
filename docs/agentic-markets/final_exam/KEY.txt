@@ -1,0 +1,5 @@
+6bbb11ec863e842d60d5aedf323df87e81fe9a610d5d55f15ac74ad120857984
+
+The key for data/holdout_sealed/robinhood.tar.enc, published after the freeze (spec §20).
+The first line plus a newline has sha256 3de3acd7e455b6a696cfd5b74261573f3292b55339c700cc77917cda77121815, the value committed before the event.
+Decrypt: openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass pass:<first line> -in robinhood.tar.enc | tar -x
