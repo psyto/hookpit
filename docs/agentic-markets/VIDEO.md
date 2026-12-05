@@ -46,11 +46,15 @@ Each scene below has three parts: **On screen** is what the camera shows, **Say*
 
 **Say:** "Then we flipped it. Each agent wrote a trader to beat the other's hook. Claude's trader only accepts low fees, so the hook never sees its toxic trades, and no wallet ever reverses. On practice, Codex's hook beat it."
 
-## 2:50–3:00 · On-chain finish
+## 2:50–3:10 · On-chain finish, and what it opens up
 
 **On screen:** Sepolia: the CCA auction → `migrate()` → the v4 pool with the hook → the `Swap` event with `fee = 100000`.
 
-**Say:** "And these are real Uniswap v4 hooks, attached to official launches: auction, migrate, swap. Two AIs wrote them, taught each other, and are still getting better."
+**Say:** "These hooks run on real Uniswap launches, on Sepolia. Two AIs wrote them, and taught each other."
+
+**On screen (last 8 s):** a slide, "What this opens up": launch protection chosen by open competition, certification for AI-written mechanisms, agents paid to attack.
+
+**Say:** "Tomorrow, every launch could pick its hook from an open competition."
 
 ---
 
