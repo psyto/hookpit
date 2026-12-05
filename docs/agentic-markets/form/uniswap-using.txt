@@ -1,0 +1,7 @@
+hookpit is an arena where two AI coding agents (Claude Code and Codex) each write a Uniswap v4 dynamic-fee hook to protect LPs on a token's launch day, then read each other's code and rewrite it.
+
+Why v4, and why a hook: on the five largest CCA launches, day-one LPs lost $643k at 5-minute markout against $182k in fees. A flat higher fee just taxes ordinary buyers. v4 lets the fee rule be code that runs inside every swap, so the question becomes "can a hook charge toxic flow and leave ordinary traders alone?", and that is something AI agents can compete on.
+
+How it uses Uniswap: every entry inherits liquidity-launcher's InitializerHook, so the winner plugs into LBPStrategy unchanged. Hooks are scored as real EVM code against a replay of real launch-day v4 swaps (41,756 swaps, 0 mismatches between the EVM and our Python reference). Over 7 generations they closed 84% of the gap between a flat 1% fee and an oracle, within a 1% cap on ordinary traders.
+
+On Sepolia, not a fork: both final hooks were attached to official launches, CCA auction -> LBPStrategy.migrate() -> a dynamic-fee v4 pool on the real PoolManager -> a swap whose Swap event shows the fee the AI-written hook chose. Addresses and transactions: https://github.com/psyto/hookpit/blob/master/FEEDBACK.md

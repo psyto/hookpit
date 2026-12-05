@@ -1,0 +1,5 @@
+The hook interface itself is easy: a dynamic-fee hook returns one number per swap, and InitializerHook makes "bring your own hook" launches work with no glue code.
+
+The hard part is knowing who is trading. beforeSwap's sender is the router, so both AI agents, independently, keyed their per-trader memory on tx.origin. On our launch-day data, 41,756 swaps came through 375 different routers, so a trusted-router allowlist with msgSender() does not cover them, and in our attack round a trader split buys and sells across 16 wallets and got past that memory. A trust-minimised way for a hook to learn the end user would be the most valuable addition for launch-protection hooks.
+
+The launch path took the most time: Sepolia addresses missing from the liquidity-launcher docs (we found the UERC20Factory on chain), CCA invariants we learned by failing (auction steps must sum to exactly 1e7 MPS, a failed migration does not revert), and about 7x more gas on Sepolia than forge simulates. Details with addresses: https://github.com/psyto/hookpit/blob/master/FEEDBACK.md
