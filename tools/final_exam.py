@@ -28,6 +28,10 @@ NOTE_REF = ("There is no final winner. One of the 6 sealed pools (SLOP, 0x18f377
             "5 sealed pools, for reference only.")
 
 
+NOTE_PREVIEW = ("A preview of next season, not a contest result. Generation 7 was run after the exam, and its brief said (without pool names, "
+                "numbers or data) that both g6 hooks broke the burden cap on the unseen chain. It is scored on the same 5 sealed pools as the g6 reference.")
+
+
 def sha256_file(p):
     h = hashlib.sha256()
     with open(p, "rb") as f:
@@ -128,12 +132,13 @@ def score_gen(gen, mode="exam"):
     table["winner"] = (max(ranked, key=lambda i: summary[i]["avg_bp"]) if ranked else None) if mode != "exam_reference" else None
     if mode == "exam_reference":
         table["leader_reference_only"] = max(ranked, key=lambda i: summary[i]["avg_bp"]) if ranked else None
-        table["note"] = NOTE_REF
+        table["note"] = NOTE_REF if gen == 6 else NOTE_PREVIEW
     os.makedirs(OUT, exist_ok=True)
-    name = {"exam": "final_exam", "exam_reference": "final_exam_reference"}.get(mode, "rehearsal_on_practice")
+    name = {"exam": "final_exam", "exam_reference": "final_exam_reference" if gen == 6 else f"preview_g{gen}_on_exam_pools"}.get(mode, "rehearsal_on_practice")
     json.dump(table, open(os.path.join(OUT, f"{name}.json"), "w"), indent=1, default=str)
-    title = {"exam": "Final exam", "exam_reference": "Final exam: NO WINNER. Reference results on 5 of the 6 sealed pools (not a ranking)"}.get(mode, "Rehearsal (practice pools)")
-    lines = [f"# {title}: generation {gen}", ""] + ([NOTE_REF, ""] if mode == "exam_reference" else []) + [
+    title = {"exam": "Final exam", "exam_reference": ("Final exam: NO WINNER. Reference results on 5 of the 6 sealed pools (not a ranking)" if gen == 6 else
+             "Next-season preview (spec §22): after the exam, on the same 5 pools")}.get(mode, "Rehearsal (practice pools)")
+    lines = [f"# {title}: generation {gen}", ""] + ([NOTE_REF if gen == 6 else NOTE_PREVIEW, ""] if mode == "exam_reference" else []) + [
              "| Hook | Average protection (bp) | Within cap in every pool |", "|---|---|---|"]
     for i in ids:
         s = summary[i]
@@ -150,7 +155,10 @@ def score_gen(gen, mode="exam"):
                 summary={i: dict(avg_bp=summary[i]["avg_bp"], ranked=summary[i]["ranked"]) for i in ids},
                 pools={k: dict(swaps=p["swaps"], bp={i: (round(p["results"][i]["points_bp"], 2) if "points_bp" in p["results"][i] else None) for i in ids})
                        for k, p in table["pools"].items()})
-    sp = os.path.join(HERE, "site", "data", "final_exam.json") if mode in ("exam", "exam_reference") else os.path.join(OUT, "rehearsal_site.json")
+    if mode in ("exam", "exam_reference"):
+        sp = os.path.join(HERE, "site", "data", "final_exam.json" if gen == 6 else f"preview_g{gen}.json")
+    else:
+        sp = os.path.join(OUT, "rehearsal_site.json")
     json.dump(site, open(sp, "w"), indent=1)
     print("\n".join(lines[:4 + len(ids) + 2]))
 

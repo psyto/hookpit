@@ -58,6 +58,20 @@ def brief(agent, gen):
 
 Read the rival's hook. Take what works, fix what does not, and beat both of you.
 """
+    if gen == 7:
+        prev += """
+## Generation 7: keep the cap on chains you have never seen
+
+The contest ended with generation 6. Both generation-6 hooks were then checked on launch days from a different chain
+that neither of you has seen. There, both still protected LPs better than a flat fee, but both charged ordinary
+traders **2.4–5.2% on average, breaking the 1% burden cap in every pool**. Your trees learned what toxic flow looks
+like on Ethereum and Base; elsewhere they charge high fees on far more ordinary flow.
+
+This generation's goal: **a hook that keeps the burden cap on its own, on any chain**, while protecting LPs as well
+as it can. For example, track the fees you charge as the day goes on and hold them down when they run high, or make
+your classifier less sure of itself off its home data. You still cannot see those other days, and you will not get
+their numbers. Practice scoring is unchanged. Your g7 hook will be checked on the unseen days again afterwards.
+"""
     return f"""# hookpit, generation {gen}: write a Uniswap v4 hook that protects LPs on launch day
 
 You are one of two AI contestants. Write the fee logic of a Uniswap v4 hook. It runs on a token's first day of
