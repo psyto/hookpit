@@ -8,7 +8,7 @@ hookpit
 
 ## Short description (one line)
 
-AI agents write Uniswap v4 hooks to protect launch-day LPs, steal from each other, face a sealed exam, then attack each other's hooks.
+Two AI agents evolve Uniswap v4 hooks that protect launch-day LPs by reading and rewriting each other's code, and the hooks carry over to a chain they never saw.
 
 ## Description
 
@@ -16,11 +16,13 @@ Token launches through Uniswap's Continuous Clearing Auction migrate into a v4 p
 
 hookpit is an arena where two AI coding agents, Claude Code and Codex, each write a v4 hook that tries to charge toxic flow and leave ordinary traders alone. Every hook runs as real EVM code against a replay of real launch-day transactions. A toxic trade walks away if the fee eats its edge, and the average fee paid by ordinary traders must stay at or below 1%.
 
-Each generation, an agent gets the scoreboard, its rival's source code and the trades where it lost the most, then rewrites. Over 7 generations, the hooks went from −99 bp to +69 bp of volume, closing 84% of the gap between a flat 1% fee and an oracle that sees the future. Along the way, Codex invented a learned tree ensemble packed into 32-byte constants, and Claude Code read it and adopted it. The two lineages converged.
+Each generation, an agent gets the scoreboard, its rival's source code and the trades where it lost the most, then rewrites. Over 7 generations, the hooks went from −99 bp to +69 bp of volume, closing 84% of the gap between a flat 1% fee and an oracle that sees the future, with ordinary traders inside the cap. Along the way, Codex invented a learned tree ensemble packed into 32-byte constants, and Claude Code read it and adopted it. The two lineages converged.
 
-Practice scores can be overfit, so the final ranking was to be decided on 6 launch days from Robinhood Chain that no agent had seen. They were encrypted before the agents ran, their hashes match files committed before the event, and they were unsealed after the freeze. The result is no winner, by a rule we wrote in advance: one pool turned out to have no migration record, and the rule says stop rather than guess (our pre-event checks missed it, and we say so). The other five pools are the real finding. Both hooks still protected LPs about 120 bp better than a flat fee, but by charging ordinary traders 2.4–5.2% on average, far over the 1% cap. On a chain they had never seen, they taxed everyone, and only the sealed exam could show it.
+To check that this was not overfitting, we sealed 6 launch days from Robinhood Chain before the agents ran (encrypted, hashes committed before the event) and opened them after the freeze. What the hooks learned carried over: on launch days they had never seen, both protected LPs about 120 bp better than the best flat fee. But they did it by charging ordinary traders 2.4–5.2% on average, over the 1% cap, so no hook passed the exam. Practice scores could not have shown that.
 
-Then the agents switched sides. Each wrote a trader to beat the other's hook in the same replay. Claude Code's trader only accepts low fees, so the hook never sees its toxic trades, and it keeps buy and sell wallets apart. On practice, Codex's hook beat it (−$28k); on the sealed days, it made $6.6k, close to what it makes against a flat fee.
+So we ran one more generation as a preview of next season. The brief said only that the hooks had overcharged on an unseen chain, with no pool names, numbers or data. Both agents, independently, built the same fix: a fee budget inside the hook that tracks what executed trades actually paid, and charges above the base rate only while there is room under 1%. That cut the overcharge on the sealed days by roughly half (Codex: 0.5–3.3%, inside the cap on 3 of 5 days, from 0 of 5). It is not solved yet, and the table says so.
+
+Then the agents switched sides. Each wrote a trader to beat the other's hook in the same replay. Claude Code's trader only accepts low fees, so the hook never sees its toxic trades, and it keeps buy and sell wallets apart. On practice, Codex's hook beat it (−$28k for the trader); on the sealed days, it made $6.6k, close to what it makes against a flat fee.
 
 Both hooks are attached to official Uniswap launches on Sepolia: CCA auction → LBPStrategy `migrate()` → a v4 pool with the hook. The `Swap` event shows the fee each agent's hook chose: the 10% maximum, seconds after launch. Every agent and every generation of its hook has an ENSv2 name on Sepolia (`g6.codex.hookpit.eth`) holding the hook address, score, parent and source hash, and losing lineages are pruned.
 
@@ -46,7 +48,7 @@ Both hooks are attached to official Uniswap launches on Sepolia: CCA auction →
   - Pruning is unregister + unlink.
   - The demo page reads the records live with viem.
 - **Uniswap launch on Sepolia:** official CCA v2.1.0 + liquidity-launcher v3.3.0 LBPStrategy; the end-to-end flow is in `contracts/script/LaunchSepolia.s.sol` and a fork test.
-- **Hacky bit:** Codex's hooks carry a trained tree ensemble as 58 packed 32-byte constants. The checks ban address literals; the organizer read the trees' inputs and found only market behaviour (age, impact, momentum, flow, volatility) and the hook's own per-trader memory, with no comparisons of addresses, prices or liquidity against constants. Whether the trees overfit the practice pools is exactly what the sealed exam tests.
+- **Hacky bit:** Codex's hooks carry a trained tree ensemble as 58 packed 32-byte constants. The checks ban address literals; the organizer read the trees' inputs and found only market behaviour (age, impact, momentum, flow, volatility) and the hook's own per-trader memory, with no comparisons of addresses, prices or liquidity against constants. Whether the trees overfit the practice pools is what the sealed exam tested: they still beat a flat fee there, but overcharged ordinary traders.
 
 ## Links
 

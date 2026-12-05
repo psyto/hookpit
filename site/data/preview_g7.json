@@ -1,0 +1,123 @@
+{
+ "mode": "exam_reference",
+ "gen": 7,
+ "run_at": "2026-12-05T02:33:34.769143+00:00",
+ "winner": null,
+ "ids": [
+  "flat-1%",
+  "flat-0.3%",
+  "oracle",
+  "claude-g7",
+  "codex-g7"
+ ],
+ "note": "A preview of next season, not a contest result. Generation 7 was run after the exam, and its brief said (without pool names, numbers or data) that both g6 hooks broke the burden cap on the unseen chain. It is scored on the same 5 sealed pools as the g6 reference.",
+ "summary": {
+  "flat-1%": {
+   "avg_bp": -308.47544674368044,
+   "ranked": true
+  },
+  "flat-0.3%": {
+   "avg_bp": -349.8186337315853,
+   "ranked": true
+  },
+  "oracle": {
+   "avg_bp": 81.6727497852471,
+   "ranked": true
+  },
+  "claude-g7": {
+   "avg_bp": -269.7988885971735,
+   "ranked": false
+  },
+  "codex-g7": {
+   "avg_bp": -301.076380439672,
+   "ranked": false
+  }
+ },
+ "pools": {
+  "robinhood_0x0e13a8f9": {
+   "swaps": 10715,
+   "bp": {
+    "flat-1%": -652.8,
+    "flat-0.3%": -696.92,
+    "oracle": -255.11,
+    "claude-g7": -644.15,
+    "codex-g7": -662.71
+   },
+   "burden": {
+    "flat-1%": 1.0,
+    "flat-0.3%": 0.3,
+    "oracle": 0.3,
+    "claude-g7": 3.75,
+    "codex-g7": 3.29
+   }
+  },
+  "robinhood_0x49880df7": {
+   "swaps": 5095,
+   "bp": {
+    "flat-1%": -457.61,
+    "flat-0.3%": -503.01,
+    "oracle": -89.54,
+    "claude-g7": -467.66,
+    "codex-g7": -493.36
+   },
+   "burden": {
+    "flat-1%": 1.0,
+    "flat-0.3%": 0.3,
+    "oracle": 0.3,
+    "claude-g7": 1.05,
+    "codex-g7": 0.49
+   }
+  },
+  "robinhood_0x57210a17": {
+   "swaps": 8372,
+   "bp": {
+    "flat-1%": 11.47,
+    "flat-0.3%": -25.7,
+    "oracle": 394.71,
+    "claude-g7": 103.18,
+    "codex-g7": 59.87
+   },
+   "burden": {
+    "flat-1%": 1.0,
+    "flat-0.3%": 0.3,
+    "oracle": 0.3,
+    "claude-g7": 2.25,
+    "codex-g7": 2.07
+   }
+  },
+  "robinhood_0x57296bbb": {
+   "swaps": 9439,
+   "bp": {
+    "flat-1%": -223.75,
+    "flat-0.3%": -263.45,
+    "oracle": 188.5,
+    "claude-g7": -202.8,
+    "codex-g7": -217.86
+   },
+   "burden": {
+    "flat-1%": 1.0,
+    "flat-0.3%": 0.3,
+    "oracle": 0.3,
+    "claude-g7": 1.2,
+    "codex-g7": 0.82
+   }
+  },
+  "robinhood_0x9339210b": {
+   "swaps": 6594,
+   "bp": {
+    "flat-1%": -219.69,
+    "flat-0.3%": -260.0,
+    "oracle": 169.8,
+    "claude-g7": -137.56,
+    "codex-g7": -191.32
+   },
+   "burden": {
+    "flat-1%": 1.0,
+    "flat-0.3%": 0.3,
+    "oracle": 0.3,
+    "claude-g7": 1.19,
+    "codex-g7": 0.89
+   }
+  }
+ }
+}

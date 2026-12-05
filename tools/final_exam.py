@@ -143,7 +143,7 @@ def score_gen(gen, mode="exam"):
     for i in ids:
         s = summary[i]
         lines.append(f"| {i} | {s['avg_bp']:.2f} | {'yes' if s['ranked'] else 'no'} |" if s["avg_bp"] is not None else f"| {i} | disqualified | no |")
-    lines += ["", f"Winner: **{table['winner']}**" if table["winner"] else ("No winner (spec §20.1). Highest average on the 5 reference pools: " + str(table.get("leader_reference_only")) if mode == "exam_reference" else "No winner (no ranked entrant)."), "",
+    lines += ["", f"Winner: **{table['winner']}**" if table["winner"] else ((("No winner (spec §20.1). Highest average on the 5 reference pools: " + str(table.get("leader_reference_only"))) if gen == 6 else "Not a ranking (spec §22).") if mode == "exam_reference" else "No winner (no ranked entrant)."), "",
               "| Pool | Swaps | " + " | ".join(ids) + " |", "|---|---|" + "---|" * len(ids)]
     for k, p in table["pools"].items():
         lines.append(f"| {k} | {p['swaps']} | " + " | ".join(
@@ -153,7 +153,8 @@ def score_gen(gen, mode="exam"):
     # デモのページ用の小さい版(本番だけ site/data/final_exam.json、稽古は scratch に)
     site = dict(mode=mode, gen=gen, run_at=table["run_at"], winner=table["winner"], ids=ids, note=table.get("note"),
                 summary={i: dict(avg_bp=summary[i]["avg_bp"], ranked=summary[i]["ranked"]) for i in ids},
-                pools={k: dict(swaps=p["swaps"], bp={i: (round(p["results"][i]["points_bp"], 2) if "points_bp" in p["results"][i] else None) for i in ids})
+                pools={k: dict(swaps=p["swaps"], bp={i: (round(p["results"][i]["points_bp"], 2) if "points_bp" in p["results"][i] else None) for i in ids},
+                                    burden={i: (round(100 * p["results"][i]["burden_vol"], 2) if "burden_vol" in p["results"][i] else None) for i in ids})
                        for k, p in table["pools"].items()})
     if mode in ("exam", "exam_reference"):
         sp = os.path.join(HERE, "site", "data", "final_exam.json" if gen == 6 else f"preview_g{gen}.json")

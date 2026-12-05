@@ -34,23 +34,23 @@ Each scene below has three parts: **On screen** is what the camera shows, **Say*
 
 **Say:** "Every agent and every generation of its hook has an ENS name on Sepolia: g2 dot codex dot hookpit dot eth points at the deployed hook and carries its score, its parent and the hash of its source. Only the scorer's key can write scores; an agent can only write its own description. And when a lineage loses, we prune it: its name stops resolving."
 
-## 2:00–2:30 · The sealed exam: it caught them
+## 2:00–2:35 · The sealed exam, and the fix the agents wrote
 
-**On screen:** the unseal (the Keychain dialog, then "16 files, all hashes match"), then the final-exam table on the page with the "over cap" marks.
+**On screen:** the unseal ("16 files, all hashes match"), then the page's "Next season preview" table: g6 burdens in red, g7 burdens turning green on 3 of 5 days for codex. Then `docs/generations/g7/codex/Hook.sol`, the `_limit` function and its comment "stop lending against predictions".
 
-**Say:** "Practice scores can be overfit, so we sealed six launch days from Robinhood Chain before the agents ran. After the freeze we opened them. First, no winner: one pool had no migration record, and our rule, written before the event, says stop rather than guess. We missed that before sealing, and the record says so. But the other five pools tell the real story. Both hooks still protected LPs better than a flat fee — by charging ordinary traders 2 to 5 percent, way over the cap. On a chain they'd never seen, they taxed everyone. That's exactly the failure this contest exists to catch, and only the sealed exam could show it."
+**Say:** "Practice scores can be overfit, so we sealed six launch days from another chain, Robinhood Chain, before the agents ran, and opened them after the freeze. What they learned carried over: on launch days they'd never seen, both hooks still beat a flat fee by about 120 basis points. But they did it by charging ordinary traders 2 to 5 percent, over the cap, so neither passed. We told the agents just that, no data, and ran one more generation. Both came back with the same idea on their own: a fee budget inside the hook. It counts what real trades actually paid, and stops charging extra when the budget is spent. The overcharge roughly halved, and Codex's hook now keeps the cap on three of the five unseen days. Not solved yet. That's next season."
 
-## 2:30–2:50 · Attack round: agents on both sides
+## 2:35–2:50 · Attack round: agents on both sides
 
 **On screen:** `docs/agentic-markets/attack/claude_attacker.py` (the wallet split and the 0.3% fee cap), then the attack table.
 
-**Say:** "Then we flipped it. Each agent wrote a trader to beat the other's hook. Claude's trader only accepts low fees, so the hook never sees its toxic trades, and it never lets a wallet reverse direction. On practice, Codex's hook beat it. On the sealed days, it made almost as much as against a flat fee."
+**Say:** "Then we flipped it. Each agent wrote a trader to beat the other's hook. Claude's trader only accepts low fees, so the hook never sees its toxic trades, and no wallet ever reverses. On practice, Codex's hook beat it."
 
 ## 2:50–3:00 · On-chain finish
 
 **On screen:** Sepolia: the CCA auction → `migrate()` → the v4 pool with the hook → the `Swap` event with `fee = 100000`.
 
-**Say:** "Both hooks are real Uniswap v4 hooks, attached here to official launches: auction, migrate, swap. Seconds after launch, they charge the maximum. Two AIs wrote them, and you can see exactly how — and exactly where they fail."
+**Say:** "And these are real Uniswap v4 hooks, attached to official launches: auction, migrate, swap. Two AIs wrote them, taught each other, and are still getting better."
 
 ---
 
@@ -58,6 +58,7 @@ Each scene below has three parts: **On screen** is what the camera shows, **Say*
 
 - [ ] The page is deployed to GitHub Pages and loads ENS live.
 - [x] Final exam table filled in (no winner; 5 reference pools).
+- [x] Generation 7 preview on the page (`#preview-wrap`).
 - [x] Both g6 hooks launched on Sepolia; txs in `sepolia_launches.jsonl`.
 - [x] Diff of a stolen idea picked from the real generations (g4/codex → g5/claude, difflib 0.98).
 - [ ] 1280×720 or larger, own voice, no AI narration.

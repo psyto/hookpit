@@ -96,6 +96,7 @@
   </div>
 
   <div id="final-wrap" hidden><h2>Final exam: sealed launch days from another chain</h2><div class="stage" id="final"></div></div>
+  <div id="preview-wrap" hidden><h2>Next season preview: generation 7 keeps its own budget</h2><div class="stage" id="preview"></div></div>
 
   <div id="attack-wrap" hidden><h2>Attack round: each agent writes a trader to beat the other's hook</h2><div class="stage" id="attack"></div></div>
 
@@ -258,6 +259,29 @@ async function loadFinal() {
   document.getElementById('seal').innerHTML = `Final exam: unsealed after the freeze (2026-12-05 00:00 UTC). Results are <a href="#final-wrap">below</a>.`;
 }
 
+// Next-season preview (spec §22): g7 next to g6 on the same 5 sealed pools, with the burden on ordinary traders
+async function loadPreview() {
+  let g6, g7;
+  try {
+    const [a, b] = await Promise.all([fetch('data/final_exam.json'), fetch('data/preview_g7.json')]);
+    if (!a.ok || !b.ok) return; g6 = await a.json(); g7 = await b.json();
+  } catch { return; }
+  const keys = Object.keys(g7.pools);
+  const rows = [['codex-g6', g6], ['claude-g6', g6], ['codex-g7', g7], ['claude-g7', g7], ['flat-1%', g7], ['oracle', g7]];
+  const col = i => i.startsWith('claude') ? C.claude : i.startsWith('codex') ? C.codex : i === 'oracle' ? C.oracle : C.flat;
+  const fmt = v => v === null || v === undefined ? '–' : (v > 0 ? '+' : '') + v.toFixed(1);
+  let h = `<div style="color:var(--ink)">${g7.note}</div><table style="margin-top:10px"><tr><th>Hook</th><th class="num">Average (bp)</th><th class="num">Pools within 1% cap</th>`
+    + keys.map((k, n) => `<th class="num" title="${k}">#${n + 1} burden</th>`).join('') + '</tr>';
+  for (const [i, f] of rows) {
+    const b = keys.map(k => f.pools[k].burden?.[i]);
+    const inCap = i === 'oracle' ? '–' : `${b.filter(x => x !== null && x <= 1).length} / ${keys.length}`;
+    h += `<tr><td style="white-space:nowrap"><span class="dot" style="background:${col(i)}"></span>${i}</td><td class="num"><b>${fmt(f.summary[i].avg_bp)}</b></td><td class="num">${inCap}</td>`
+      + b.map(x => `<td class="num" style="color:${x === null || x === undefined ? 'inherit' : x <= 1 ? 'var(--good)' : 'var(--bad)'}">${x === null || x === undefined ? '–' : x.toFixed(2) + '%'}</td>`).join('') + '</tr>';
+  }
+  h += `</table><p class="note">Burden = average fee paid by ordinary (non-toxic) traders, volume-weighted; the cap is 1%. The count-weighted burden must also stay within 1%. Generation 7 was run after the unseal: a preview, not a ranking.</p>`;
+  document.getElementById('preview').innerHTML = h; document.getElementById('preview-wrap').hidden = false;
+}
+
 // Attack round (exhibition; shown once tools/attack.py has written data/attack.json)
 async function loadAttack() {
   let a;
@@ -280,7 +304,7 @@ async function loadAttack() {
   document.getElementById('attack').innerHTML = h; document.getElementById('attack-wrap').hidden = false;
 }
 
-drawReplay(); drawScatter(); loadEns(); loadFinal(); loadAttack();
+drawReplay(); drawScatter(); loadEns(); loadFinal(); loadPreview(); loadAttack();
 addEventListener('resize', () => { drawReplay(); drawScatter(); });
 </script>
 </body>

@@ -42,6 +42,13 @@
     "oracle": -255.11,
     "claude-g6": -551.76,
     "codex-g6": -551.28
+   },
+   "burden": {
+    "flat-1%": 1.0,
+    "flat-0.3%": 0.3,
+    "oracle": 0.3,
+    "claude-g6": 5.15,
+    "codex-g6": 5.18
    }
   },
   "robinhood_0x49880df7": {
@@ -52,6 +59,13 @@
     "oracle": -89.54,
     "claude-g6": -339.37,
     "codex-g6": -340.02
+   },
+   "burden": {
+    "flat-1%": 1.0,
+    "flat-0.3%": 0.3,
+    "oracle": 0.3,
+    "claude-g6": 2.97,
+    "codex-g6": 2.99
    }
   },
   "robinhood_0x57210a17": {
@@ -62,6 +76,13 @@
     "oracle": 394.71,
     "claude-g6": 196.86,
     "codex-g6": 201.83
+   },
+   "burden": {
+    "flat-1%": 1.0,
+    "flat-0.3%": 0.3,
+    "oracle": 0.3,
+    "claude-g6": 3.76,
+    "codex-g6": 3.81
    }
   },
   "robinhood_0x57296bbb": {
@@ -72,6 +93,13 @@
     "oracle": 188.5,
     "claude-g6": -149.66,
     "codex-g6": -149.38
+   },
+   "burden": {
+    "flat-1%": 1.0,
+    "flat-0.3%": 0.3,
+    "oracle": 0.3,
+    "claude-g6": 4.28,
+    "codex-g6": 4.33
    }
   },
   "robinhood_0x9339210b": {
@@ -82,6 +110,13 @@
     "oracle": 169.8,
     "claude-g6": -84.55,
     "codex-g6": -79.3
+   },
+   "burden": {
+    "flat-1%": 1.0,
+    "flat-0.3%": 0.3,
+    "oracle": 0.3,
+    "claude-g6": 2.39,
+    "codex-g6": 2.49
    }
   }
  }

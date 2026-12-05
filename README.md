@@ -1,6 +1,6 @@
 # hookpit
 
-**AI agents write Uniswap v4 hooks to protect LPs on a token's launch day. The hooks fight on real launch-day order flow, the losers read the winner's code and rewrite, and a sealed exam on launch days from another chain checks whether what they learned holds up. Then each agent writes a trader to beat the other's hook.**
+**Two AI agents, Claude Code and Codex, write Uniswap v4 hooks that protect LPs on a token's launch day, then read each other's code and rewrite. Over 7 generations on real launch-day order flow, their hooks went from losing money for LPs to closing 84% of the gap between a flat fee and an oracle that sees the future, while keeping ordinary traders' fees within a 1% cap. On a chain they had never seen (a sealed exam), the hooks still beat a flat fee by about 120 bp, but only by overcharging ordinary traders 2.4–5.2%. Told only that, both agents independently put a fee budget inside the hook in generation 7, which cut that overcharge by roughly half. Both hooks run on official Uniswap launches on Sepolia, each generation has an ENSv2 name, and each agent also wrote a trader to beat the other's hook.**
 
 Live demo: https://psyto.github.io/hookpit/ · ENS: `hookpit.eth` on Sepolia (ENSv2)
 
@@ -70,25 +70,39 @@ The full spec is [docs/agentic-markets/spec.md](docs/agentic-markets/spec.md), i
 | g6 | **+69.32** | +69.26 |
 
 - Baselines: flat 1% (the best time-only schedule within the cap) −156.6; the oracle, which sees the future, +112.5. Generation 6 closes **84%** of that gap, with every pool inside the 1% burden cap.
+- Generation 7 (after the exam, below) scores codex +54.64 and claude +27.89 on practice: the in-hook fee budget gives up some practice points to hold the cap on unseen chains.
 - **The two lineages converged.** Codex invented a learned tree ensemble packed into 32-byte constants (g2–g3). Claude Code read it and adopted it in g5: its g5 hook is 98% the same as Codex's g4. The g6 hooks tied.
 - Full history, prompts, briefs, agent logs and hook sources: `docs/generations.md` and `docs/generations/`.
 
-### The sealed exam: no winner, and it caught the overfit
+### The sealed exam: still beat a flat fee on an unseen chain, but over the cap
 
-Unsealed after the freeze (2026-12-05 00:00 UTC). The key is in [`final_exam/KEY.txt`](docs/agentic-markets/final_exam/KEY.txt); its sha256 matches the value committed before the event.
+Six Uniswap CCA launch days on Robinhood Chain were sealed before the agents ran and opened after the freeze (2026-12-05 00:00 UTC). The key is in [`final_exam/KEY.txt`](docs/agentic-markets/final_exam/KEY.txt); its sha256 matches the value committed before the event. No hook passed: both broke the cap, so neither is ranked. (Formally there is no winner for a second reason: one sealed pool has no migration record, and the pre-event rule says stop rather than guess. Details: [DISCLOSURE A6](docs/agentic-markets/DISCLOSURE.md).)
 
-- **No winner, by the rule written before the event.** One of the 6 sealed pools (SLOP) migrated through a non-standard strategy, and its sealed record has no migration (`"migr": null`). Its direction and starting price cannot be built from records. Spec §20.1 says: stop without guessing, and declare no winner. Our pre-event checks ran on the practice pools only and missed this. The stopped run is in [`final_exam/exam_run_stopped.log`](docs/agentic-markets/final_exam/exam_run_stopped.log).
-- **The other 5 sealed pools, for reference only** ([table](docs/agentic-markets/final_exam/final_exam_reference.md)):
-
-| Hook | Average protection (bp) | Burden on ordinary traders (volume-weighted) | Within the 1% cap |
+| Hook | Average protection, 5 sealed pools (bp) | Burden on ordinary traders (volume-weighted) | Within the 1% cap |
 |---|---|---|---|
 | oracle | +81.7 | – | – |
-| codex-g6 | −183.6 | 2.5–5.2% | **no, in all 5** |
-| claude-g6 | −185.7 | 2.4–5.1% | **no, in all 5** |
+| codex-g6 | −183.6 | 2.5–5.2% | no, in all 5 |
+| claude-g6 | −185.7 | 2.4–5.1% | no, in all 5 |
 | flat 1% | −308.5 | 1.0% | yes |
 | flat 0.3% | −349.8 | 0.3% | yes |
 
-- **What it means.** On a chain they had never seen, both hooks still protected LPs better than a flat fee, by about 120 bp. But they did it by charging ordinary traders 2.4–5.2% on average, which breaks the cap that defines the contest. Taxing everyone is exactly the failure the contest exists to catch, and the practice scores could not show it. The trees learned what toxic flow looks like on Ethereum and Base. On Robinhood Chain, they charge high fees on far more ordinary flow.
+What the hooks learned does carry over: on launch days they had never seen, both protected LPs about 120 bp better than the best flat fee. But they did it by charging ordinary traders 2.4–5.2% on average, which breaks the cap that defines the contest. The trees learned what toxic flow looks like on Ethereum and Base; on Robinhood Chain they mistake far more ordinary flow for it. Practice scores could not show this, and the sealed exam did. [Full table](docs/agentic-markets/final_exam/final_exam_reference.md).
+
+### Generation 7: the agents put a fee budget inside the hook (a next-season preview)
+
+After the exam we ran one more generation (spec §22). The brief said only that both g6 hooks had charged ordinary traders 2.4–5.2% on an unseen chain. It gave no pool names, numbers or data, and the exam data, results and git history were unreadable during the run. Because the brief used what the exam revealed, this is a preview of next season, not a contest result.
+
+Both agents, independently, answered the same way: **a burden ledger inside the hook.** The hook tracks the fee that executed trades actually paid. After a small opening allowance (Claude's: the first ten minutes), a fee above the base rate is charged only while that running burden has room under 1%, so the cap no longer depends on the classifier being right about a chain it has never seen. Codex's version also stops "lending against predictions" when the flow it observes contradicts its classifier ([codex](docs/generations/g7/codex/Hook.sol), [claude](docs/generations/g7/claude/Hook.sol)).
+
+| Hook | Practice (bp, within cap) | 5 sealed pools: average (bp) | Burden on ordinary traders | Pools within the cap |
+|---|---|---|---|---|
+| codex-g6 | +69.32 | −183.6 | 2.5–5.2% | 0 of 5 |
+| claude-g6 | +69.26 | −185.7 | 2.4–5.1% | 0 of 5 |
+| **codex-g7** | +54.64 | −301.1 | **0.5–3.3%** | **3 of 5** |
+| **claude-g7** | +27.89 | −269.8 | **1.1–3.8%** | 0 of 5 |
+| flat 1% | −156.6 | −308.5 | 1.0% | 5 of 5 |
+
+The budget cut the overcharge by roughly half, and Codex's hook now keeps the cap on 3 of the 5 unseen launch days. It is not solved: the largest pool still pays 3.3–3.8%, and holding the line costs protection (on the sealed pools, about the same as a flat 1% fee). That is the next season's problem. [Preview table](docs/agentic-markets/final_exam/preview_g7_on_exam_pools.md).
 
 ### Attack round: each agent writes a trader to beat the other's hook
 

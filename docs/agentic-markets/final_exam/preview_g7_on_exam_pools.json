@@ -1,0 +1,321 @@
+{
+ "mode": "exam_reference",
+ "gen": 7,
+ "run_at": "2026-12-05T02:33:34.769143+00:00",
+ "pools": {
+  "robinhood_0x0e13a8f9": {
+   "swaps": 10715,
+   "results": {
+    "flat-1%": {
+     "points_bp": -652.7976513212782,
+     "burden_vol": 0.010000000000000063,
+     "burden_cnt": 0.01,
+     "within_cap": true,
+     "dropped": 515,
+     "n": 10715,
+     "lp_full_usd": -333148.8083955083,
+     "protect_usd": -345680.2809443323
+    },
+    "flat-0.3%": {
+     "points_bp": -696.9189262101095,
+     "burden_vol": 0.0030000000000000005,
+     "burden_cnt": 0.003,
+     "within_cap": true,
+     "dropped": 191,
+     "n": 10715,
+     "lp_full_usd": -369044.11301131843,
+     "protect_usd": -369044.11301131843
+    },
+    "oracle": {
+     "points_bp": -255.10754413593946,
+     "burden_vol": 0.0030000000000000005,
+     "burden_cnt": 0.003,
+     "within_cap": true,
+     "dropped": 1990,
+     "n": 10715,
+     "lp_full_usd": -135088.79413006516,
+     "protect_usd": -135088.79413006516
+    },
+    "claude-g7": {
+     "points_bp": -644.1454961376728,
+     "burden_vol": 0.03745638871916303,
+     "burden_cnt": 0.053753683415187006,
+     "within_cap": false,
+     "dropped": 219,
+     "n": 10715,
+     "lp_full_usd": -279414.46348415554,
+     "protect_usd": -341098.64767927834
+    },
+    "codex-g7": {
+     "points_bp": -662.7067894545418,
+     "burden_vol": 0.032910025735649676,
+     "burden_cnt": 0.04771042689837552,
+     "within_cap": false,
+     "dropped": 70,
+     "n": 10715,
+     "lp_full_usd": -294351.9399019715,
+     "protect_usd": -350927.5327487615
+    }
+   }
+  },
+  "robinhood_0x49880df7": {
+   "swaps": 5095,
+   "results": {
+    "flat-1%": {
+     "points_bp": -457.6066757115956,
+     "burden_vol": 0.009999999999999967,
+     "burden_cnt": 0.01,
+     "within_cap": true,
+     "dropped": 562,
+     "n": 5095,
+     "lp_full_usd": -41.88784284498845,
+     "protect_usd": -43.905920571325765
+    },
+    "flat-0.3%": {
+     "points_bp": -503.01195190401785,
+     "burden_vol": 0.0029999999999999966,
+     "burden_cnt": 0.003,
+     "within_cap": true,
+     "dropped": 274,
+     "n": 5095,
+     "lp_full_usd": -48.262413943988086,
+     "protect_usd": -48.262413943988086
+    },
+    "oracle": {
+     "points_bp": -89.5395243711364,
+     "burden_vol": 0.0029999999999999966,
+     "burden_cnt": 0.003,
+     "within_cap": true,
+     "dropped": 1803,
+     "n": 5095,
+     "lp_full_usd": -8.591035606987287,
+     "protect_usd": -8.591035606987287
+    },
+    "claude-g7": {
+     "points_bp": -467.6594698681664,
+     "burden_vol": 0.010463202416859631,
+     "burden_cnt": 0.007833418759610456,
+     "within_cap": false,
+     "dropped": 401,
+     "n": 5095,
+     "lp_full_usd": -42.71883702802145,
+     "protect_usd": -44.870454537251696
+    },
+    "codex-g7": {
+     "points_bp": -493.3631650178309,
+     "burden_vol": 0.004870870368446549,
+     "burden_cnt": 0.004053818554587391,
+     "within_cap": true,
+     "dropped": 184,
+     "n": 5095,
+     "lp_full_usd": -46.52064476621703,
+     "protect_usd": -47.33664320435497
+    }
+   }
+  },
+  "robinhood_0x57210a17": {
+   "swaps": 8372,
+   "results": {
+    "flat-1%": {
+     "points_bp": 11.467997741881575,
+     "burden_vol": 0.009999999999999964,
+     "burden_cnt": 0.01,
+     "within_cap": true,
+     "dropped": 544,
+     "n": 8372,
+     "lp_full_usd": 3.1525561461442915,
+     "protect_usd": 0.8458548986289217
+    },
+    "flat-0.3%": {
+     "points_bp": -25.704102367491174,
+     "burden_vol": 0.0029999999999999836,
+     "burden_cnt": 0.003,
+     "within_cap": true,
+     "dropped": 352,
+     "n": 8372,
+     "lp_full_usd": -1.8958794195606838,
+     "protect_usd": -1.8958794195606838
+    },
+    "oracle": {
+     "points_bp": 394.7103393267286,
+     "burden_vol": 0.0029999999999999836,
+     "burden_cnt": 0.003,
+     "within_cap": true,
+     "dropped": 1883,
+     "n": 8372,
+     "lp_full_usd": 29.112987425843272,
+     "protect_usd": 29.112987425843272
+    },
+    "claude-g7": {
+     "points_bp": 103.17504278407483,
+     "burden_vol": 0.022487903426463902,
+     "burden_cnt": 0.01117157335907336,
+     "within_cap": false,
+     "dropped": 620,
+     "n": 8372,
+     "lp_full_usd": 14.031794151050352,
+     "protect_usd": 7.609969701724022
+    },
+    "codex-g7": {
+     "points_bp": 59.86626112243701,
+     "burden_vol": 0.020694376910964696,
+     "burden_cnt": 0.00986003861003861,
+     "within_cap": false,
+     "dropped": 432,
+     "n": 8372,
+     "lp_full_usd": 10.699194302817377,
+     "protect_usd": 4.415606923960138
+    }
+   }
+  },
+  "robinhood_0x57296bbb": {
+   "swaps": 9439,
+   "results": {
+    "flat-1%": {
+     "points_bp": -223.74794363670182,
+     "burden_vol": 0.009999999999999967,
+     "burden_cnt": 0.01,
+     "within_cap": true,
+     "dropped": 437,
+     "n": 9439,
+     "lp_full_usd": -17.10262732894472,
+     "protect_usd": -19.63396666456128
+    },
+    "flat-0.3%": {
+     "points_bp": -263.4542586510681,
+     "burden_vol": 0.0030000000000000044,
+     "burden_cnt": 0.003,
+     "within_cap": true,
+     "dropped": 247,
+     "n": 9439,
+     "lp_full_usd": -23.11821082204259,
+     "protect_usd": -23.11821082204259
+    },
+    "oracle": {
+     "points_bp": 188.49900109655758,
+     "burden_vol": 0.0030000000000000044,
+     "burden_cnt": 0.003,
+     "within_cap": true,
+     "dropped": 1792,
+     "n": 9439,
+     "lp_full_usd": 16.540858627251456,
+     "protect_usd": 16.540858627251456
+    },
+    "claude-g7": {
+     "points_bp": -202.80383040241938,
+     "burden_vol": 0.012010938278144298,
+     "burden_cnt": 0.006802442002442003,
+     "within_cap": false,
+     "dropped": 290,
+     "n": 9439,
+     "lp_full_usd": -14.537578163324856,
+     "protect_usd": -17.796112808221995
+    },
+    "codex-g7": {
+     "points_bp": -217.8552149394088,
+     "burden_vol": 0.008230969984809456,
+     "burden_cnt": 0.0066161172161172165,
+     "within_cap": true,
+     "dropped": 288,
+     "n": 9439,
+     "lp_full_usd": -16.92436849262742,
+     "protect_usd": -19.11687749303436
+    }
+   }
+  },
+  "robinhood_0x9339210b": {
+   "swaps": 6594,
+   "results": {
+    "flat-1%": {
+     "points_bp": -219.6929607907082,
+     "burden_vol": 0.01000000000000001,
+     "burden_cnt": 0.01,
+     "within_cap": true,
+     "dropped": 592,
+     "n": 6594,
+     "lp_full_usd": -14.689999484454695,
+     "protect_usd": -16.80522796477134
+    },
+    "flat-0.3%": {
+     "points_bp": -260.00392952523987,
+     "burden_vol": 0.0030000000000000044,
+     "burden_cnt": 0.0029999999999999996,
+     "within_cap": true,
+     "dropped": 364,
+     "n": 6594,
+     "lp_full_usd": -19.888781559872353,
+     "protect_usd": -19.888781559872353
+    },
+    "oracle": {
+     "points_bp": 169.80147701002517,
+     "burden_vol": 0.0030000000000000044,
+     "burden_cnt": 0.0029999999999999996,
+     "within_cap": true,
+     "dropped": 1865,
+     "n": 6594,
+     "lp_full_usd": 12.988820941909042,
+     "protect_usd": 12.988820941909042
+    },
+    "claude-g7": {
+     "points_bp": -137.5606893616839,
+     "burden_vol": 0.011879786840644294,
+     "burden_cnt": 0.0084992795389049,
+     "within_cap": false,
+     "dropped": 648,
+     "n": 6594,
+     "lp_full_usd": -7.839335047122234,
+     "protect_usd": -10.522589050618173
+    },
+    "codex-g7": {
+     "points_bp": -191.32299390901548,
+     "burden_vol": 0.008926280959953584,
+     "burden_cnt": 0.006990273775216139,
+     "within_cap": true,
+     "dropped": 458,
+     "n": 6594,
+     "lp_full_usd": -12.291107021095115,
+     "protect_usd": -14.635091247218284
+    }
+   }
+  }
+ },
+ "entrants": [
+  {
+   "id": "claude-g7",
+   "agent": "claude",
+   "contract": "H_claude_g7_d30416c0",
+   "sha256": "d30416c07eaad27e30d2bd003eeadde5df8a9f14cc88ca1167232c5e1f43ba31"
+  },
+  {
+   "id": "codex-g7",
+   "agent": "codex",
+   "contract": "H_codex_g7_07e909a1",
+   "sha256": "07e909a16643d5bdb1d9a10cbf0029ed0901ab479b754fb9f07e0dde2a3f1308"
+  }
+ ],
+ "summary": {
+  "flat-1%": {
+   "avg_bp": -308.47544674368044,
+   "ranked": true
+  },
+  "flat-0.3%": {
+   "avg_bp": -349.8186337315853,
+   "ranked": true
+  },
+  "oracle": {
+   "avg_bp": 81.6727497852471,
+   "ranked": true
+  },
+  "claude-g7": {
+   "avg_bp": -269.7988885971735,
+   "ranked": false
+  },
+  "codex-g7": {
+   "avg_bp": -301.076380439672,
+   "ranked": false
+  }
+ },
+ "winner": null,
+ "leader_reference_only": null,
+ "note": "A preview of next season, not a contest result. Generation 7 was run after the exam, and its brief said (without pool names, numbers or data) that both g6 hooks broke the burden cap on the unseen chain. It is scored on the same 5 sealed pools as the g6 reference."
+}
