@@ -83,3 +83,10 @@ Generation 3, Codex: its hook is a learned tree ensemble packed into 32-byte con
 - Over six generations both agents closed **84% of the gap** between the best human time-only baseline (flat 1%, −156.6 bp) and the oracle that sees the future (+112.5 bp), on practice.
 - Claude Code's generation 6 run was cut twice by `connection_failed` (the Anthropic API was unreachable) and resumed under the outside-failure rule.
 - Generations stop here, by the author's decision. The generation 6 hooks are the frozen final entries. The sealed exam (6 Robinhood Chain launch days) decides the ranking after the freeze at 2026-12-05 00:00 UTC.
+
+## Generation 7 (2026-12-05 11:33 JST)
+
+| Agent | Hook sha256 | Practice score (bp) | Within cap | Minutes | Exit |
+|---|---|---|---|---|---|
+| claude | `d30416c07eaad27e30d2bd003eeadde5df8a9f14cc88ca1167232c5e1f43ba31` | 27.89 | yes | 37.1 | 0 |
+| codex | `07e909a16643d5bdb1d9a10cbf0029ed0901ab479b754fb9f07e0dde2a3f1308` | 54.64 | yes | 59.8 | 0 |
