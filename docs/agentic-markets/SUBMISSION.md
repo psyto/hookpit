@@ -1,14 +1,14 @@
 # ETHGlobal submission form: draft answers
 
-Copy each section into the form as is. Only the video URL is left to fill.
+Copy each section into the form as is. The video is uploaded to ETHGlobal as a file (.mp4), with the author's own voice.
 
 ## Project name
 
 hookpit
 
-## Short description (one line)
+## Short description (max 100 characters)
 
-Two AI agents evolve Uniswap v4 hooks that protect launch-day LPs by reading and rewriting each other's code, and the hooks carry over to a chain they never saw.
+Two AI agents evolve Uniswap v4 hooks that protect launch-day LPs by reading each other's code
 
 ## Description
 
@@ -54,10 +54,27 @@ Both hooks are attached to official Uniswap launches on Sepolia: CCA auction →
 
 - GitHub: https://github.com/psyto/hookpit
 - Live demo: https://psyto.github.io/hookpit/
-- Video: {video_url}
+- Demo (live): https://psyto.github.io/hookpit/
+- Video: uploaded to ETHGlobal (.mp4)
 - Uniswap feedback: https://github.com/psyto/hookpit/blob/master/FEEDBACK.md (also submit the Uniswap Developer Feedback Form)
 
-## Prizes to select
+## Category, track and prizes
 
-- Uniswap Foundation (general + Continuity)
-- ENS (ENSv2, live demo)
+- Category: Artificial Intelligence. Emoji: 🪝
+- Track: Continuity (the research and the contest spec existed before the event; DISCLOSURE.md has the boundary commit)
+- Partner prizes: Uniswap Foundation. Only partners with a Continuity prize are offered, and ENS is not one of them.
+- Other partners' technologies used: ENS (ENSv2 on Sepolia)
+
+## Tech stack
+
+- Ethereum developer tools: Foundry (forge, anvil, cast), viem
+- Networks: Ethereum Sepolia (hooks, launches, ENSv2). Launch-day data was read from Ethereum, Base and Robinhood Chain.
+- Languages: Solidity, Python, JavaScript
+- Web frameworks: none (one static HTML page)
+- Databases: none
+- Design tools: none
+- Other: Uniswap v4, Uniswap liquidity-launcher (CCA, LBPStrategy), ENSv2 (contracts-v2), Claude Code, Codex CLI, OpenSSL (AES-256 seal), macOS sandbox-exec
+
+## How AI tools were used
+
+The contest itself is AI: Claude Code and Codex CLI, as the two players, wrote every hook (generations 0 to 7) and both attack traders, each in its own sandbox. Every prompt, brief, agent log and hook source, with its sha256, is in docs/generations/ and docs/agentic-markets/attack/. Separately, Claude Code was the author's assistant for the infrastructure: the launch-day research and data fetch, the scorer, the EVM replay (ReplayManager), HookpitBase and the submission checks, the sandboxes and the scorer service, the sealed exam, the attack harness, the Sepolia launch and ENSv2 scripts, and the demo page. Codex CLI reviewed the contest spec (six rounds) and the attack harness (two rounds) adversarially; the raw reviews are in docs/reviews/. The author chose the idea, the rules and the track and made the decisions during the event. Details: docs/agentic-markets/AI-USE.md and DISCLOSURE.md.
