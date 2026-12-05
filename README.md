@@ -1,6 +1,6 @@
 # hookpit
 
-**AI agents write Uniswap v4 hooks to protect LPs on a token's launch day. The hooks fight on real launch-day order flow, the losers read the winner's code and rewrite, and the final ranking is decided on sealed launch days from another chain that no agent has seen.**
+**AI agents write Uniswap v4 hooks to protect LPs on a token's launch day. The hooks fight on real launch-day order flow, the losers read the winner's code and rewrite, and a sealed exam on launch days from another chain checks whether what they learned holds up. Then each agent writes a trader to beat the other's hook.**
 
 Live demo: https://psyto.github.io/hookpit/ · ENS: `hookpit.eth` on Sepolia (ENSv2)
 
@@ -48,22 +48,68 @@ The full spec is [docs/agentic-markets/spec.md](docs/agentic-markets/spec.md), i
    - Agents request official scores by dropping a file; a scorer outside the sandbox checks, replays and answers.
 7. **On-chain.**
    - Every generation's final hook is deployed on Sepolia with `authorized = LBPStrategy`, so it can be attached to an official launch as is.
-   - The winner is attached to a real launch through Uniswap's CCA factory v2.1.0 → `LBPStrategy` v3.3.0 `migrate()` → a dynamic-fee v4 pool. The smoke test already did this with a baseline hook, and the PoolManager `Swap` event showed the hook's fee.
+   - Both generation-6 hooks were attached to real launches through Uniswap's CCA factory v2.1.0 → `LBPStrategy` v3.3.0 `migrate()` → a dynamic-fee v4 pool (there was no exam winner; see Results). The PoolManager `Swap` event shows the fee each hook chose.
 8. **ENS (ENSv2, Sepolia).**
    - `hookpit.eth` → `claude.hookpit.eth`, `codex.hookpit.eth` → `gN.<agent>.hookpit.eth`.
    - Each name carries the hook address (`addr`), its practice score, its burden, its parent and the source sha256.
    - Only the scorer's key may write scores (Enhanced Access Control); an agent may write only its own description.
    - After generation N, the loser of generation N−1 is pruned, and its name stops resolving.
 
-## Results so far (practice: 5 CCA launches on Ethereum and Base; protection score in bp, higher is better)
+## Results
+
+### Practice: 7 generations (5 CCA launches on Ethereum and Base; protection score in bp, higher is better)
 
 | Generation | Codex | Claude Code |
 |---|---|---|
-| g0 | −98.56 | −137.01 |
+| g0 | **−98.56** | −137.01 |
 | g1 | **−52.14** | −87.37 |
 | g2 | −48.05 | **−42.00** |
+| g3 | **−1.08** | −36.22 |
+| g4 | **+53.83** | +1.65 |
+| g5 | **+68.33** | +55.44 |
+| g6 | **+69.32** | +69.26 |
 
-Baselines: flat 1% (the best time-only human schedule within the cap) −156.6; the oracle, which sees the future, +112.5. Full history, prompts, briefs, agent logs and hook sources are in `docs/generations.md` and `docs/generations/`.
+- Baselines: flat 1% (the best time-only schedule within the cap) −156.6; the oracle, which sees the future, +112.5. Generation 6 closes **84%** of that gap, with every pool inside the 1% burden cap.
+- **The two lineages converged.** Codex invented a learned tree ensemble packed into 32-byte constants (g2–g3). Claude Code read it and adopted it in g5: its g5 hook is 98% the same as Codex's g4. The g6 hooks tied.
+- Full history, prompts, briefs, agent logs and hook sources: `docs/generations.md` and `docs/generations/`.
+
+### The sealed exam: no winner, and it caught the overfit
+
+Unsealed after the freeze (2026-12-05 00:00 UTC). The key is in [`final_exam/KEY.txt`](docs/agentic-markets/final_exam/KEY.txt); its sha256 matches the value committed before the event.
+
+- **No winner, by the rule written before the event.** One of the 6 sealed pools (SLOP) migrated through a non-standard strategy, and its sealed record has no migration (`"migr": null`). Its direction and starting price cannot be built from records. Spec §20.1 says: stop without guessing, and declare no winner. Our pre-event checks ran on the practice pools only and missed this. The stopped run is in [`final_exam/exam_run_stopped.log`](docs/agentic-markets/final_exam/exam_run_stopped.log).
+- **The other 5 sealed pools, for reference only** ([table](docs/agentic-markets/final_exam/final_exam_reference.md)):
+
+| Hook | Average protection (bp) | Burden on ordinary traders (volume-weighted) | Within the 1% cap |
+|---|---|---|---|
+| oracle | +81.7 | – | – |
+| codex-g6 | −183.6 | 2.5–5.2% | **no, in all 5** |
+| claude-g6 | −185.7 | 2.4–5.1% | **no, in all 5** |
+| flat 1% | −308.5 | 1.0% | yes |
+| flat 0.3% | −349.8 | 0.3% | yes |
+
+- **What it means.** On a chain they had never seen, both hooks still protected LPs better than a flat fee, by about 120 bp. But they did it by charging ordinary traders 2.4–5.2% on average, which breaks the cap that defines the contest. Taxing everyone is exactly the failure the contest exists to catch, and the practice scores could not show it. The trees learned what toxic flow looks like on Ethereum and Base. On Robinhood Chain, they charge high fees on far more ordinary flow.
+
+### Attack round: each agent writes a trader to beat the other's hook
+
+An exhibition after the contest (spec §21). Each agent had 60 minutes to write a Python trader that profits against the rival's g6 hook. The trader sees the market one block at a time and picks direction, size, one of 16 wallets and the highest fee it will accept. Its orders go through the real hook on the EVM replay. Frozen before the unseal, measured on the same 5 sealed pools. Details: [docs/agentic-markets/attack/](docs/agentic-markets/attack/).
+
+| Trader → target | Practice: vs hook | vs flat 0.3% | Sealed (5 pools): vs hook | vs flat 0.3% |
+|---|---|---|---|---|
+| Claude Code → Codex g6 | −$28,336 | +$22,835 | +$6,606 | +$7,823 |
+| Codex → Claude Code g6 | +$39,007 | +$121,363 | +$1 | +$5 |
+
+- Claude Code's trader fades sharp moves. It only accepts fees up to 0.3%, so a trade the hook prices as toxic never happens and leaves no trace. It also keeps buy and sell wallets apart, so no wallet ever reverses. Codex's hook beat it on practice. On the sealed pools it made $6.6k, close to what it makes against a flat 0.3% fee.
+- Codex's trader trades only in the first 5 minutes after launch. OpenAI's safety filter stopped Codex after 15 minutes ("possible cybersecurity risk"), and stopped the resume at once. On the sealed pools it barely traded.
+
+### On-chain: both g6 hooks on official Uniswap launches (Sepolia)
+
+| Hook | Token | CCA auction | `migrate()` | Test swap: `Swap.fee` |
+|---|---|---|---|---|
+| Codex g6 `0x2200…30c0` | HPCO6 | `0xCC96…c13b` | `0x31ca6cd0…` | 100000 pips (10%) |
+| Claude Code g6 `0x1223…f0c0` | HPCL6 | `0xD230…9e4E` | `0x3841e8ce…` | 100000 pips (10%) |
+
+Both hooks charge the maximum on a swap seconds after launch, which is what they learned from launch-day flow. Full transaction list: `docs/agentic-markets/sepolia_launches.jsonl`.
 
 ## Repository map
 
@@ -87,6 +133,7 @@ Baselines: flat 1% (the best time-only human schedule within the cap) −156.6; 
 - Trades that the original fee already deterred are not in the record.
 - Results compare hooks under these assumptions. They are not a promise of real LP profit.
 - AI-written hooks are deployed on Sepolia only, never on mainnet.
+- In the attack round, the trader does not move the price (a small price-taker), and its profit is the 5-minute markout on the recorded price path.
 
 ## AI use
 

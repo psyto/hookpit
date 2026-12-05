@@ -65,3 +65,12 @@ Codex's sandbox can read the whole disk (spec §20.1), so we counted what it act
 - **It changes nothing in the contest.** No hook was changed. The attack results are used neither in scoring the hooks nor in deciding the winner.
 - **The sealed data stays sealed until the attackers are frozen.** The agents ran before the unseal. Each `attacker.py` is frozen by sha256 before the unseal, and the headline attack result is measured on the 6 sealed Robinhood pools.
 - **Simplifications.** The trader is a price-taker: its trades do not move the price. Its profit is the 5-minute markout on the recorded price path, minus the fee the hook charged.
+
+### A6 — 2026-12-05: the final exam has no winner
+
+- **What happened.** The seal was opened after the freeze (2026-12-05 00:00 UTC), and all 16 files matched the seal and the pre-event `DATA_SHA256.txt`. The scoring stopped at the second pool: SLOP (`0x18f3778f`) has no migration record (`"migr": null, "status": "no_migration_found"`). It moved to v4 through its own strategy, not through LBPStrategy.
+- **The rule we applied.** Spec §20.1 (r10-2, approved before the event): if the migration record is missing, stop without guessing and declare no final winner. We did not derive SLOP's direction or starting price from other data.
+- **Our miss.** The pre-event checks (the rehearsal and the fixture byte-for-byte check) ran on the practice pools only. Nothing checked that all 6 exam pools had migration records before sealing. A one-line check would have caught it.
+- **What we publish instead.** The other 5 sealed pools, labelled "reference only, not a ranking". On them, both g6 hooks break the 1% burden cap in every pool, so neither would be ranked under the rules anyway.
+- **FROGE and CORNYBOB** (the 2 Robinhood launches over $100k with no swap files): the pre-event measurement went through pools in order of amount raised and crashed on FROGE. The RPC refused an `eth_getLogs` query with "logs matched by query exceeds limit of 10000". CORNYBOB came after it and was never reached. Both did migrate. They were left out because the measurement stopped, not because of what they contained (spec §20).
+- **On-chain.** With no winner, both g6 hooks were attached to official Uniswap launches on Sepolia (`sepolia_launches.jsonl`).

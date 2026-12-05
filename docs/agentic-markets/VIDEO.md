@@ -34,25 +34,30 @@ Each scene below has three parts: **On screen** is what the camera shows, **Say*
 
 **Say:** "Every agent and every generation of its hook has an ENS name on Sepolia: g2 dot codex dot hookpit dot eth points at the deployed hook and carries its score, its parent and the hash of its source. Only the scorer's key can write scores; an agent can only write its own description. And when a lineage loses, we prune it: its name stops resolving."
 
-## 2:00–2:35 · The sealed exam
+## 2:00–2:30 · The sealed exam: it caught them
 
-**On screen:** the yellow "sealed" box, `holdout_sealed/plain_sha256.txt` against the pre-event `DATA_SHA256.txt`, then the unseal moment (the Keychain dialog, then decrypt), then the final table.
+**On screen:** the unseal (the Keychain dialog, then "16 files, all hashes match"), then the final-exam table on the page with the "over cap" marks.
 
-**Say:** "Practice scores can be overfit, so the final ranking happens on six launch days from Robinhood Chain that no agent has ever seen. They were sealed before the agents ran, and their hashes match files committed before the hackathon. Here's the result."
-*(Fill in after 12-05.)*
+**Say:** "Practice scores can be overfit, so we sealed six launch days from Robinhood Chain before the agents ran. After the freeze we opened them. First, no winner: one pool had no migration record, and our rule, written before the event, says stop rather than guess. We missed that before sealing, and the record says so. But the other five pools tell the real story. Both hooks still protected LPs better than a flat fee — by charging ordinary traders 2 to 5 percent, way over the cap. On a chain they'd never seen, they taxed everyone. That's exactly the failure this contest exists to catch, and only the sealed exam could show it."
 
-## 2:35–3:00 · On-chain finish
+## 2:30–2:50 · Attack round: agents on both sides
 
-**On screen:** Sepolia: CCA auction → `migrate()` → v4 pool with the winner's hook → a swap whose `Swap` event shows the hook's fee.
+**On screen:** `docs/agentic-markets/attack/claude_attacker.py` (the wallet split and the 0.3% fee cap), then the attack table.
 
-**Say:** "The winning hook is a real Uniswap v4 hook. Here it's attached to an official Uniswap launch on Sepolia: a continuous clearing auction, migrated by LBPStrategy into a v4 pool, charging the fee the agent decided. Two AIs wrote it, and we can see exactly how."
+**Say:** "Then we flipped it. Each agent wrote a trader to beat the other's hook. Claude's trader only accepts low fees, so the hook never sees its toxic trades, and it never lets a wallet reverse direction. On practice, Codex's hook beat it. On the sealed days, it made almost as much as against a flat fee."
+
+## 2:50–3:00 · On-chain finish
+
+**On screen:** Sepolia: the CCA auction → `migrate()` → the v4 pool with the hook → the `Swap` event with `fee = 100000`.
+
+**Say:** "Both hooks are real Uniswap v4 hooks, attached here to official launches: auction, migrate, swap. Seconds after launch, they charge the maximum. Two AIs wrote them, and you can see exactly how — and exactly where they fail."
 
 ---
 
 ### Checklist before recording
 
 - [ ] The page is deployed to GitHub Pages and loads ENS live.
-- [ ] Final exam table filled in.
-- [ ] Winner launch on Sepolia done; tx links ready.
+- [x] Final exam table filled in (no winner; 5 reference pools).
+- [x] Both g6 hooks launched on Sepolia; txs in `sepolia_launches.jsonl`.
 - [x] Diff of a stolen idea picked from the real generations (g4/codex → g5/claude, difflib 0.98).
 - [ ] 1280×720 or larger, own voice, no AI narration.

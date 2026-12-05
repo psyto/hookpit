@@ -406,6 +406,18 @@ library EnsFleetLib {
         IPermissionedResolver(agentResolver(operator, p, r.agent)).multicall(calls);
     }
 
+    /// @dev free-form text records on a living generation (e.g. the final-exam outcome, the Sepolia launch)
+    function noteGeneration(address operator, string memory p, string memory agent, uint256 gen, string[] memory keys, string[] memory vals)
+        internal
+    {
+        bytes memory n = dns3(genLabel(gen), agent, p);
+        bytes[] memory calls = new bytes[](keys.length);
+        for (uint256 i = 0; i < keys.length; i++) {
+            calls[i] = _setText(n, keys[i], vals[i]);
+        }
+        IPermissionedResolver(agentResolver(operator, p, agent)).multicall(calls);
+    }
+
     // =========================================================================================
     // Prune (2 tx): burn the subname, then unlink its record. Verified on a Sepolia fork
     // (test/EnsFleetFork.t.sol, test_prune_unregisterAloneVsUnlink):
@@ -521,12 +533,18 @@ contract EnsFleet is Script {
             EnsFleetLib.spawnGeneration(op, p, _genFromEnv(), subExpiry);
         } else if (h == keccak256("update")) {
             EnsFleetLib.writeGeneration(op, p, _genFromEnv());
+        } else if (h == keccak256("note")) {
+            string[] memory keys = new string[](2);
+            string[] memory vals = new string[](2);
+            (keys[0], vals[0]) = ("hookpit.exam", vm.envString("EXAM_NOTE"));
+            (keys[1], vals[1]) = ("hookpit.launch", vm.envString("LAUNCH_NOTE"));
+            EnsFleetLib.noteGeneration(op, p, vm.envString("AGENT"), vm.envUint("GEN"), keys, vals);
         } else if (h == keccak256("prune")) {
             EnsFleetLib.prune(op, p, vm.envString("AGENT"), vm.envUint("GEN"));
         } else if (h == keccak256("show")) {
             // read-only
         } else {
-            revert("STEP: commit | register | agent | gen | update | prune | show");
+            revert("STEP: commit | register | agent | gen | update | note | prune | show");
         }
         vm.stopBroadcast();
 

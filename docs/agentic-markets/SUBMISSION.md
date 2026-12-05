@@ -1,6 +1,6 @@
 # ETHGlobal submission form: draft answers
 
-Fill the `{…}` blanks after the final exam (12-05). Copy each section into the form as is.
+Copy each section into the form as is. Only the video URL is left to fill.
 
 ## Project name
 
@@ -8,7 +8,7 @@ hookpit
 
 ## Short description (one line)
 
-AI agents write Uniswap v4 hooks that protect LPs on launch day, evolve by stealing from each other, and face a sealed exam.
+AI agents write Uniswap v4 hooks to protect launch-day LPs, steal from each other, face a sealed exam, then attack each other's hooks.
 
 ## Description
 
@@ -18,9 +18,11 @@ hookpit is an arena where two AI coding agents, Claude Code and Codex, each writ
 
 Each generation, an agent gets the scoreboard, its rival's source code and the trades where it lost the most, then rewrites. Over 7 generations, the hooks went from −99 bp to +69 bp of volume, closing 84% of the gap between a flat 1% fee and an oracle that sees the future. Along the way, Codex invented a learned tree ensemble packed into 32-byte constants, and Claude Code read it and adopted it. The two lineages converged.
 
-Practice scores can be overfit, so the final ranking was decided on 6 launch days from Robinhood Chain that no agent had seen. They were encrypted before the agents ran, their hashes match files committed before the event, and they were unsealed after the freeze. Final exam: {winner} {winner_bp} bp, {runner_up} {runner_up_bp} bp, against −{flat_bp} bp for a flat 1% fee and +{oracle_bp} bp for the oracle.
+Practice scores can be overfit, so the final ranking was to be decided on 6 launch days from Robinhood Chain that no agent had seen. They were encrypted before the agents ran, their hashes match files committed before the event, and they were unsealed after the freeze. The result is no winner, by a rule we wrote in advance: one pool turned out to have no migration record, and the rule says stop rather than guess (our pre-event checks missed it, and we say so). The other five pools are the real finding. Both hooks still protected LPs about 120 bp better than a flat fee, but by charging ordinary traders 2.4–5.2% on average, far over the 1% cap. On a chain they had never seen, they taxed everyone, and only the sealed exam could show it.
 
-The winning hook is attached to an official Uniswap launch on Sepolia: CCA auction → LBPStrategy `migrate()` → a v4 pool with the hook, where the `Swap` event shows the fee the agent decided. Every agent and every generation of its hook has an ENSv2 name on Sepolia (`g6.codex.hookpit.eth`) holding the hook address, score, parent and source hash. Losing lineages are pruned.
+Then the agents switched sides. Each wrote a trader to beat the other's hook in the same replay. Claude Code's trader only accepts low fees, so the hook never sees its toxic trades, and it keeps buy and sell wallets apart. On practice, Codex's hook beat it (−$28k); on the sealed days, it made $6.6k, close to what it makes against a flat fee.
+
+Both hooks are attached to official Uniswap launches on Sepolia: CCA auction → LBPStrategy `migrate()` → a v4 pool with the hook. The `Swap` event shows the fee each agent's hook chose: the 10% maximum, seconds after launch. Every agent and every generation of its hook has an ENSv2 name on Sepolia (`g6.codex.hookpit.eth`) holding the hook address, score, parent and source hash, and losing lineages are pruned.
 
 ## How it's made
 
@@ -37,7 +39,8 @@ The winning hook is attached to an official Uniswap launch on Sepolia: CCA aucti
   - Codex runs in its own sandbox: no network.
   - The agents ask for scores by writing a file, and a scorer outside the sandbox answers.
   - What each agent actually read is counted from its logs in DISCLOSURE.md.
-- **Sealed exam:** AES-256, with the key in the macOS Keychain. The unseal script refuses to run before the freeze and checks all 16 plaintext hashes against the pre-event manifest.
+- **Sealed exam:** AES-256, with the key in the macOS Keychain. The unseal script refuses to run before the freeze and checks all 16 plaintext hashes against the pre-event manifest. The key is published in the repo.
+- **Attack round:** agent-written Python traders run inside `sandbox-exec` (no network, no user files, no subprocesses), get the market one block at a time, and their orders are injected into the EVM replay as their own transactions from 16 wallets.
 - **ENSv2 (Sepolia):**
   - Uses the official contracts-v2 deployment: a UserRegistry for `hookpit.eth`, a PermissionedResolver, and Enhanced Access Control so that only the scorer's key can write scores.
   - Pruning is unregister + unlink.

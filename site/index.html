@@ -222,7 +222,7 @@ async function loadEns() {
   const { sepolia } = await import('https://esm.sh/viem@2/chains');
   const { normalize } = await import('https://esm.sh/viem@2/ens');
   const client = createPublicClient({ chain: sepolia, transport: http(fleet.rpc) });
-  const keys = ['hookpit.practice_bp', 'hookpit.burden', 'hookpit.status', 'agent-context'];
+  const keys = ['hookpit.practice_bp', 'hookpit.burden', 'hookpit.status', 'agent-context', 'hookpit.exam'];
   const lines = [];
   for (const name of fleet.names) {
     const vals = await Promise.all(keys.map(key => client.getEnsText({ name: normalize(name), key }).catch(() => null)));
@@ -230,6 +230,7 @@ async function loadEns() {
     const dead = !vals.some(v => v) && !addr;
     lines.push(`<div class="${dead ? 'pruned' : ''}">${name}${dead ? ' <span class="k">(pruned)</span>' : ''}`
       + (dead ? '' : (vals[0] ? `<br><span class="k">  score</span> ${vals[0]} <span class="k">burden</span> ${vals[1] ?? '–'} <span class="k">status</span> ${vals[2] ?? '–'}` : `<br><span class="k">  ${vals[3] ?? ''}</span>`)
+      + (vals[4] ? `<br><span class="k">  exam</span> ${vals[4]}` : '')
       + (addr ? `<br><span class="k">  hook</span> <a href="https://sepolia.etherscan.io/address/${addr}">${addr.slice(0, 10)}…</a>` : '')) + '</div>');
   }
   el.innerHTML = lines.join('');
@@ -243,13 +244,13 @@ async function loadFinal() {
   const fmt = v => v === null || v === undefined ? 'DQ' : (v > 0 ? '+' : '') + v.toFixed(2);
   const order = [...f.ids].sort((a, b) => (f.summary[b].avg_bp ?? -1e9) - (f.summary[a].avg_bp ?? -1e9));
   const poolKeys = Object.keys(f.pools);
-  let h = f.note
+  let h = (f.note
     ? `<div style="color:var(--ink)"><b style="color:var(--oracle)">Final exam, unsealed: no winner.</b> ${f.note}</div>`
     : `<div style="color:var(--ink)"><b style="color:var(--oracle)">Final exam, unsealed.</b> Generation ${f.gen} on ${poolKeys.length} Robinhood Chain launch days no agent had seen. `
-      + (f.winner ? `Winner: <b style="color:${col(f.winner)}">${f.winner}</b>.` : 'No winner.') + `</div>`
-    + `<table style="margin-top:10px"><tr><th>Hook</th><th class="num">Average (bp)</th>${poolKeys.map((k, n) => `<th class="num" title="${k}">#${n + 1}</th>`).join('')}</tr>`;
+      + (f.winner ? `Winner: <b style="color:${col(f.winner)}">${f.winner}</b>.` : 'No winner.') + `</div>`)
+    + `<table style="margin-top:10px"><tr><th>Hook</th><th class="num">Average (bp)</th><th>Within 1% cap</th>${poolKeys.map((k, n) => `<th class="num" title="${k}">#${n + 1}</th>`).join('')}</tr>`;
   for (const i of order) {
-    h += `<tr><td style="white-space:nowrap"><span class="dot" style="background:${col(i)}"></span>${i}${i === f.winner ? ' ★' : ''}</td><td class="num"><b>${fmt(f.summary[i].avg_bp)}</b></td>`
+    h += `<tr><td style="white-space:nowrap"><span class="dot" style="background:${col(i)}"></span>${i}${i === f.winner ? ' ★' : ''}</td><td class="num"><b>${fmt(f.summary[i].avg_bp)}</b></td><td>${f.summary[i].ranked ? 'yes' : '<b style="color:var(--bad)">no</b>'}</td>`
       + poolKeys.map(k => `<td class="num">${fmt(f.pools[k].bp[i])}</td>`).join('') + '</tr>';
   }
   h += `</table><p class="note">Protection in bp of volume; higher is better. Flat 1% is the human baseline, oracle sees the future. Archive sha256 c47d4839…21f7, matched against the pre-event manifest.</p>`;
