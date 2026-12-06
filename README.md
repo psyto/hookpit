@@ -4,6 +4,8 @@
 
 Live demo: https://psyto.github.io/hookpit/ · ENS: `hookpit.eth` on Sepolia (ENSv2) · Video script: [VIDEO.md](docs/agentic-markets/VIDEO.md) · Feedback to Uniswap: [FEEDBACK.md](FEEDBACK.md)
 
+![Replay of one real launch day (Aztec): the pool price on top, and below it each hook's cumulative LP protection. The AI-written g6 hooks finish near the oracle; a flat 1% fee sinks to −221 bp.](docs/img/replay.png)
+
 Built for ETHGlobal Agentic Markets (Continuity track). This repository started on 2026-11-21 as launch-day LP research under the name `cca-measure` and was renamed `hookpit` on 2026-12-02. Only the research and the contest spec existed before the event; the boundary commit and every change made during the event are in [docs/agentic-markets/DISCLOSURE.md](docs/agentic-markets/DISCLOSURE.md). Progress notes: [docs/agentic-markets/PROGRESS.md](docs/agentic-markets/PROGRESS.md). Submitted on 2026-12-06 (Continuity, Uniswap Foundation prize); the form answers are in [SUBMISSION.md](docs/agentic-markets/SUBMISSION.md).
 
 ## The problem
@@ -74,6 +76,8 @@ The full spec is [docs/agentic-markets/spec.md](docs/agentic-markets/spec.md), i
 - **The two lineages converged.** Codex invented a learned tree ensemble packed into 32-byte constants (g2–g3). Claude Code read it and adopted it in g5: its g5 hook is 98% the same as Codex's g4. The g6 hooks tied.
 - Full history, prompts, briefs, agent logs and hook sources: `docs/generations.md` and `docs/generations/`.
 
+![Codex's g4 hook (left) and Claude Code's g5 hook (right): the same packed tree constants, 98% the same lines.](docs/img/claude-took-codex-hook.png)
+
 ### The sealed exam: still beat a flat fee on an unseen chain, but over the cap
 
 Six Uniswap CCA launch days on Robinhood Chain were sealed before the agents ran and opened after the freeze (2026-12-05 00:00 UTC). The key is in [`final_exam/KEY.txt`](docs/agentic-markets/final_exam/KEY.txt); its sha256 matches the value committed before the agents ran. No hook passed: both broke the cap, so neither is ranked. (Formally there is no winner for a second reason: one sealed pool has no migration record, and the spec rule, approved before the agents ran and before the seal was opened, says stop rather than guess. Details: [DISCLOSURE A6](docs/agentic-markets/DISCLOSURE.md).)
@@ -87,6 +91,8 @@ Six Uniswap CCA launch days on Robinhood Chain were sealed before the agents ran
 | flat 0.3% | −349.8 | 0.3% | yes |
 
 What the hooks learned does carry over: on launch days they had never seen, both protected LPs about 120 bp better than the best flat fee. But they did it by charging ordinary traders 2.4–5.2% on average, which breaks the cap that defines the contest. The trees learned what toxic flow looks like on Ethereum and Base; on Robinhood Chain they mistake far more ordinary flow for it. Practice scores could not show this, and the sealed exam did. [Full table](docs/agentic-markets/final_exam/final_exam_reference.md).
+
+![The demo page after the unseal: the g6 hooks against the baselines on 5 sealed launch days, and the generation 7 preview with the burden on ordinary traders per pool.](docs/img/sealed-exam.png)
 
 ### Generation 7: the agents put a fee budget inside the hook (a next-season preview)
 
