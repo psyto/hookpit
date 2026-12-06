@@ -23,10 +23,10 @@ Times are in the submitted video. The narration is as spoken.
 | Claim | Evidence |
 |---|---|
 | LPs lose on launch day | [REPORT.md](../../REPORT.md): −$643k 5-minute markout against $182k in fees on the five largest CCA launches |
-| Real EVM on real trades | `contracts/src/ReplayManager.sol`, `replay.py`: 0 mismatches with the Python scorer on 41,756 swaps |
+| Real EVM on real trades | `contracts/src/ReplayManager.sol`, `replay.py`: for 3 reference hooks, 0 mismatches with the Python scorer on 41,756 swaps |
 | 98% the same | [docs/generations.md](../generations.md): the two lineages converged |
 | ENS names | `g6.codex.hookpit.eth` and the rest, on Sepolia ENSv2: [PROGRESS.md](PROGRESS.md), and live on the [demo page](https://psyto.github.io/hookpit/) |
 | Sealed test, 120 bp, over the cap | [final_exam/](final_exam/), DISCLOSURE A6 |
-| Overcharge halved, fee budget | [final_exam/preview_g7_on_exam_pools.md](final_exam/preview_g7_on_exam_pools.md), DISCLOSURE A7 |
+| Overcharge halved, fee budget (one of two remedies the brief suggested; the narration's "on their own" means in separate runs) | [final_exam/preview_g7_on_exam_pools.md](final_exam/preview_g7_on_exam_pools.md), DISCLOSURE A7 |
 | Attack round | [attack/attack_exam.md](attack/attack_exam.md), DISCLOSURE A5 |
 | Real Uniswap launches on Sepolia | [sepolia_launches.jsonl](sepolia_launches.jsonl): CCA → LBPStrategy `migrate()` → v4 pool → swap |

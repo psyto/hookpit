@@ -6,11 +6,11 @@ Contracts (Foundry, Solidity 0.8.26):
 Replay scoring:
 - ReplayManager plays the PoolManager on anvil and answers extsload only for slot0 and liquidity.
 - Each original transaction becomes one replay transaction, with the original tx.origin and per-swap try/revert, so a trade that never happens leaves no trace.
-- Python is the source of truth. On 41,756 swaps, Python and the EVM give 0 mismatches.
+- Python is the source of truth. For 3 reference hooks (flat, decaying, stateful), Python and the EVM give 0 mismatches on all 41,756 swaps.
 
 Agents:
 - Claude Code runs in its built-in sandbox: no network, the organizer's files unreadable, MCP tools denied.
-- Codex runs in its own sandbox: no network.
+- Codex runs in its own sandbox: no network. It can read the disk, so what it actually read is counted from its logs.
 - The agents ask for scores by writing a file, and a scorer outside the sandbox answers.
 - What each agent actually read is counted from its logs in DISCLOSURE.md.
 

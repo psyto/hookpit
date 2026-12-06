@@ -35,7 +35,7 @@ Where the AI proposed options, the choice was the author's. Dates are JST.
 | 12-04 | Move the final exam to the sealed Robinhood Chain launch days, after the original plan (pools launched after the freeze) proved infeasible (spec §19 to §20). |
 | 12-05 | **Propose the attack round**: each agent writes a trader to beat the other's hook. This was the author's idea (spec §21). |
 | 12-05 | Approve the Keychain dialog that opens the seal. No script can read the key without it. |
-| 12-05 | Apply the pre-event rule on the exam (no winner) without changing it, and publish the 5 other pools as reference only. |
+| 12-05 | Apply the spec rule on the exam (no winner; written 12-03, before the agents ran) without changing it, and publish the 5 other pools as reference only. |
 | 12-05 | Run generation 7 as a labelled next-season preview, not a result (spec §22). Lead the write-up with what the agents achieved, and put the cap breach in the same paragraph. |
 | 12-05 | Keep the Continuity track after reading the submission rules. |
 
@@ -45,10 +45,10 @@ The author's own chat with Claude Code is not published, because it also covers 
 
 | Files | Written by | How it was checked |
 |---|---|---|
-| `score.py`, `replay.py`, `contracts/src/ReplayManager.sol` | Claude Code (assistant) | Python and the EVM replay agree on all 41,756 practice swaps (0 mismatches). |
+| `score.py`, `replay.py`, `contracts/src/ReplayManager.sol` | Claude Code (assistant) | For 3 reference hooks (flat, decaying, stateful), Python and the EVM replay agree on all 41,756 practice swaps (0 mismatches). |
 | `contracts/src/HookpitBase.sol`, `tools/check_hook.py`, `contracts/src/baselines/` | Claude Code (assistant) | Every entry compiles against the base. Banned permissions and external calls are checked in source and bytecode. |
 | `tools/arena.py`, `tools/arena/`, `tools/g7_lock.sh` (workspaces, sandboxes, scorer service) | Claude Code (assistant) | What each agent read is counted from its own logs (DISCLOSURE A3, A4, A7). |
-| `tools/final_exam.py` (unseal and exam scoring), `tools/holdout.py` (candidate search for the original exam plan) | Claude Code (assistant) | All 16 unsealed files match the pre-event `DATA_SHA256.txt`. The key's sha256 matches the value committed before the event. A rehearsal on the practice pools reproduced the official scores. |
+| `tools/final_exam.py` (unseal and exam scoring), `tools/holdout.py` (candidate search for the original exam plan) | Claude Code (assistant) | All 16 unsealed files match the pre-event `DATA_SHA256.txt`. The key's sha256 matches the value committed before the agents ran. A rehearsal on the practice pools reproduced the official scores. |
 | `tools/attack.py` (attack round) | Claude Code (assistant) | Two Codex review rounds (`docs/reviews/attack-r1.raw`, `attack-r2.raw`). The open points we accepted are listed in spec §21. |
 | `contracts/script/LaunchSepolia.s.sol`, `contracts/test/LaunchSepoliaFork.t.sol`, `tools/launch_final.py`, `tools/deploy_hook.py` | Claude Code (assistant) | A fork test, then real launches on Sepolia. The transactions are in `sepolia_launches.jsonl`, and the `Swap` event shows each hook's fee. |
 | `tools/ens/` (ENSv2 fleet) | Claude Code (assistant) | 13 fork tests. The demo page reads the live records with viem. |

@@ -1,6 +1,6 @@
 # Next-season preview (spec §22): after the exam, on the same 5 pools: generation 7
 
-A preview of next season, not a contest result. Generation 7 was run after the exam, and its brief said (without pool names, numbers or data) that both g6 hooks broke the burden cap on the unseen chain. It is scored on the same 5 sealed pools as the g6 reference.
+A preview of next season, not a contest result. Generation 7 was run after the exam, and its brief said (without pool names or per-pool data) that both g6 hooks charged ordinary traders 2.4–5.2% on the unseen chain, and suggested two remedies. It is scored on the same 5 sealed pools as the g6 reference.
 
 | Hook | Average protection (bp) | Within cap in every pool |
 |---|---|---|

@@ -1,6 +1,6 @@
 # Final exam: NO WINNER. Reference results on 5 of the 6 sealed pools (not a ranking): generation 6
 
-There is no final winner. One of the 6 sealed pools (SLOP, 0x18f3778f) migrated through a non-standard strategy and its sealed record has no migration ("migr": null), so its orientation and starting price cannot be assembled from records. Spec §20.1 (approved before the event) says to stop without guessing and declare no winner in that case. The numbers below are the other 5 sealed pools, for reference only.
+There is no final winner. One of the 6 sealed pools (SLOP, 0x18f3778f) migrated through a non-standard strategy and its sealed record has no migration ("migr": null), so its orientation and starting price cannot be assembled from records. Spec §20.1 (written 12-03, approved before the agents ran and before the seal was opened) says to stop without guessing and declare no winner in that case. The numbers below are the other 5 sealed pools, for reference only.
 
 | Hook | Average protection (bp) | Within cap in every pool |
 |---|---|---|

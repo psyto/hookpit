@@ -24,7 +24,7 @@ OUT = os.path.join(HERE, "docs", "agentic-markets", "final_exam")
 
 NOTE_REF = ("There is no final winner. One of the 6 sealed pools (SLOP, 0x18f3778f) migrated through a non-standard strategy and its sealed "
             "record has no migration (\"migr\": null), so its orientation and starting price cannot be assembled from records. Spec §20.1 "
-            "(approved before the event) says to stop without guessing and declare no winner in that case. The numbers below are the other "
+            "(written 12-03, approved before the agents ran and before the seal was opened) says to stop without guessing and declare no winner in that case. The numbers below are the other "
             "5 sealed pools, for reference only.")
 
 

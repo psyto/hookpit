@@ -1,6 +1,6 @@
 # hookpit
 
-**Two AI agents, Claude Code and Codex, write Uniswap v4 hooks that protect LPs on a token's launch day, then read each other's code and rewrite. Over 7 generations on real launch-day order flow, their hooks went from losing money for LPs to closing 84% of the gap between a flat fee and an oracle that sees the future, while keeping ordinary traders' fees within a 1% cap. On a chain they had never seen (a sealed exam), the hooks still beat a flat fee by about 120 bp, but only by overcharging ordinary traders 2.4–5.2%. Told only that, both agents independently put a fee budget inside the hook in generation 7, which cut that overcharge by roughly half. Both hooks run on official Uniswap launches on Sepolia, each generation has an ENSv2 name, and each agent also wrote a trader to beat the other's hook.**
+**Two AI agents, Claude Code and Codex, write Uniswap v4 hooks that protect LPs on a token's launch day, then read each other's code and rewrite. Over 7 generations on real launch-day order flow, their hooks went from losing money for LPs to closing 84% of the gap between a flat fee and an oracle that sees the future, while keeping ordinary traders' fees within a 1% cap. On a chain they had never seen (a sealed exam), the hooks still beat a flat fee by about 120 bp, but only by overcharging ordinary traders 2.4–5.2%. Told that, with two possible remedies suggested, both agents picked the same one in generation 7, a fee budget inside the hook, which cut that overcharge by roughly half. Both hooks run on Sepolia test launches built with Uniswap's official launch contracts, each generation has an ENSv2 name, and each agent also wrote a trader to beat the other's hook.**
 
 Live demo: https://psyto.github.io/hookpit/ · ENS: `hookpit.eth` on Sepolia (ENSv2) · Video script: [VIDEO.md](docs/agentic-markets/VIDEO.md) · Feedback to Uniswap: [FEEDBACK.md](FEEDBACK.md)
 
@@ -44,7 +44,7 @@ The full spec is [docs/agentic-markets/spec.md](docs/agentic-markets/spec.md), i
    - The original plan, ranking on pools launched after the freeze, turned out infeasible: almost all launch-day flow now goes to ReturnDelta launchpad hooks, and only 1 qualifying pool appeared in 7 days. The change is recorded in spec §19–§20.
 6. **Isolation.**
    - Claude Code runs in its built-in sandbox: no network, and the organizer's files are unreadable.
-   - Codex runs in its own sandbox: no network.
+   - Codex runs in its own sandbox: no network. It can read the disk, so what it actually read is counted from its logs ([DISCLOSURE A4](docs/agentic-markets/DISCLOSURE.md)).
    - Agents request official scores by dropping a file; a scorer outside the sandbox checks, replays and answers.
 7. **On-chain.**
    - Every generation's final hook is deployed on Sepolia with `authorized = LBPStrategy`, so it can be attached to an official launch as is.
@@ -69,14 +69,14 @@ The full spec is [docs/agentic-markets/spec.md](docs/agentic-markets/spec.md), i
 | g5 | **+68.33** | +55.44 |
 | g6 | **+69.32** | +69.26 |
 
-- Baselines: flat 1% (the best time-only schedule within the cap) −156.6; the oracle, which sees the future, +112.5. Generation 6 closes **84%** of that gap, with every pool inside the 1% burden cap.
+- Baselines: flat 1% (the best of the time-only schedules we tried within the cap) −156.6; the oracle, which sees the future, +112.5. Generation 6 closes **84%** of that gap, with every pool inside the 1% burden cap.
 - Generation 7 (after the exam, below) scores codex +54.64 and claude +27.89 on practice: the in-hook fee budget gives up some practice points to hold the cap on unseen chains.
 - **The two lineages converged.** Codex invented a learned tree ensemble packed into 32-byte constants (g2–g3). Claude Code read it and adopted it in g5: its g5 hook is 98% the same as Codex's g4. The g6 hooks tied.
 - Full history, prompts, briefs, agent logs and hook sources: `docs/generations.md` and `docs/generations/`.
 
 ### The sealed exam: still beat a flat fee on an unseen chain, but over the cap
 
-Six Uniswap CCA launch days on Robinhood Chain were sealed before the agents ran and opened after the freeze (2026-12-05 00:00 UTC). The key is in [`final_exam/KEY.txt`](docs/agentic-markets/final_exam/KEY.txt); its sha256 matches the value committed before the event. No hook passed: both broke the cap, so neither is ranked. (Formally there is no winner for a second reason: one sealed pool has no migration record, and the pre-event rule says stop rather than guess. Details: [DISCLOSURE A6](docs/agentic-markets/DISCLOSURE.md).)
+Six Uniswap CCA launch days on Robinhood Chain were sealed before the agents ran and opened after the freeze (2026-12-05 00:00 UTC). The key is in [`final_exam/KEY.txt`](docs/agentic-markets/final_exam/KEY.txt); its sha256 matches the value committed before the agents ran. No hook passed: both broke the cap, so neither is ranked. (Formally there is no winner for a second reason: one sealed pool has no migration record, and the spec rule, approved before the agents ran and before the seal was opened, says stop rather than guess. Details: [DISCLOSURE A6](docs/agentic-markets/DISCLOSURE.md).)
 
 | Hook | Average protection, 5 sealed pools (bp) | Burden on ordinary traders (volume-weighted) | Within the 1% cap |
 |---|---|---|---|
@@ -90,9 +90,9 @@ What the hooks learned does carry over: on launch days they had never seen, both
 
 ### Generation 7: the agents put a fee budget inside the hook (a next-season preview)
 
-After the exam we ran one more generation (spec §22). The brief said only that both g6 hooks had charged ordinary traders 2.4–5.2% on an unseen chain. It gave no pool names, numbers or data, and the exam data, results and git history were unreadable during the run. Because the brief used what the exam revealed, this is a preview of next season, not a contest result.
+After the exam we ran one more generation (spec §22). The brief said that both g6 hooks had charged ordinary traders 2.4–5.2% on an unseen chain, and it suggested two directions: track the fees you charge and hold them down, or make the classifier less sure of itself off its home data ([brief](docs/generations/g7/codex/BRIEF.md)). It gave no pool names or per-pool data, and the exam data, results and git history were unreadable during the run. Because the brief used what the exam revealed, this is a preview of next season, not a contest result.
 
-Both agents, independently, answered the same way: **a burden ledger inside the hook.** The hook tracks the fee that executed trades actually paid. After a small opening allowance (Claude's: the first ten minutes), a fee above the base rate is charged only while that running burden has room under 1%, so the cap no longer depends on the classifier being right about a chain it has never seen. Codex's version also stops "lending against predictions" when the flow it observes contradicts its classifier ([codex](docs/generations/g7/codex/Hook.sol), [claude](docs/generations/g7/claude/Hook.sol)).
+In separate runs, both agents took the first direction: **a burden ledger inside the hook.** The hook tracks the fee that executed trades actually paid. After a small opening allowance (Claude's: the first ten minutes), a fee above the base rate is charged only while that running burden has room under 1%, so the cap depends less on the classifier being right about a chain it has never seen. It does not guarantee the cap: see the table. Codex's version also stops "lending against predictions" when the flow it observes contradicts its classifier ([codex](docs/generations/g7/codex/Hook.sol), [claude](docs/generations/g7/claude/Hook.sol)).
 
 | Hook | Practice (bp, within cap) | 5 sealed pools: average (bp) | Burden on ordinary traders | Pools within the cap |
 |---|---|---|---|---|
@@ -102,7 +102,7 @@ Both agents, independently, answered the same way: **a burden ledger inside the 
 | **claude-g7** | +27.89 | −269.8 | **1.1–3.8%** | 0 of 5 |
 | flat 1% | −156.6 | −308.5 | 1.0% | 5 of 5 |
 
-The budget cut the overcharge by roughly half, and Codex's hook now keeps the cap on 3 of the 5 unseen launch days. It is not solved: the largest pool still pays 3.3–3.8%, and holding the line costs protection (on the sealed pools, about the same as a flat 1% fee). That is the next season's problem. [Preview table](docs/agentic-markets/final_exam/preview_g7_on_exam_pools.md).
+The budget cut the overcharge by roughly half, and Codex's hook now keeps the cap on 3 of the 5 unseen launch days. The cap is checked both volume-weighted (the column above) and count-weighted; count-weighted, the worst pool is 6.5% for g6, and 4.8% (codex) and 5.4% (claude) for g7. It is not solved: the largest pool still pays 3.3–3.8%, and holding the line costs protection (on the sealed pools, about the same as a flat 1% fee). That is the next season's problem. [Preview table](docs/agentic-markets/final_exam/preview_g7_on_exam_pools.md).
 
 ### Attack round: each agent writes a trader to beat the other's hook
 
@@ -116,7 +116,7 @@ An exhibition after the contest (spec §21). Each agent had 60 minutes to write 
 - Claude Code's trader fades sharp moves. It only accepts fees up to 0.3%, so a trade the hook prices as toxic never happens and leaves no trace. It also keeps buy and sell wallets apart, so no wallet ever reverses. Codex's hook beat it on practice. On the sealed pools it made $6.6k, close to what it makes against a flat 0.3% fee.
 - Codex's trader trades only in the first 5 minutes after launch. OpenAI's safety filter stopped Codex after 15 minutes ("possible cybersecurity risk"), and stopped the resume at once. On the sealed pools it barely traded.
 
-### On-chain: both g6 hooks on official Uniswap launches (Sepolia)
+### On-chain: both g6 hooks on Sepolia test launches, through Uniswap's official launch contracts
 
 | Hook | Token | CCA auction | `migrate()` | Test swap: `Swap.fee` |
 |---|---|---|---|---|
@@ -129,7 +129,7 @@ Both hooks charge the maximum on a swap seconds after launch, which is what they
 
 hookpit is a prototype, but the loop it runs points to three markets that do not exist yet.
 
-1. **Launch protection chosen by open competition.** Today a token launch pays a market maker, with a token loan and a monthly fee, to look after its first day; Uniswap's own CCA documentation warns that market makers extract value. v4 makes the fee rule a pluggable hook. With replay scoring and a sealed exam, a launch can instead pick the hook that protected LPs best on real launch-day flow, written by an AI agent or a person, and attach it through `LBPStrategy.migrate()` as is. Both g6 hooks were attached to official launches on Sepolia this way.
+1. **Launch protection chosen by open competition.** Today a token launch pays a market maker, with a token loan and a monthly fee, to look after its first day; Uniswap's own CCA documentation warns that market makers extract value. v4 makes the fee rule a pluggable hook. With replay scoring and a sealed exam, a launch can instead pick the hook that protected LPs best on real launch-day flow, written by an AI agent or a person, and attach it through `LBPStrategy.migrate()` as is. Both g6 hooks were attached this way to Sepolia test launches through the official contracts.
 2. **Certification and reputation for AI-written mechanisms.** AI can write DeFi code faster than anyone can check it. Here a sealed exam caught what the practice scores hid: on an unseen chain, the hooks overcharged ordinary traders. Replay scoring, sealed exams and an ENS name that carries a hook's score, burden and lineage are a first version of third-party certification that a mechanism carries with it.
 3. **Agents paid to attack.** In the attack round, an agent found a way past the other's hook by accepting only low fees, so the hook never saw its toxic trades. Defending and attacking agents that train against each other, with attackers paid for what they find, would keep a mechanism under test for as long as it runs.
 
@@ -140,7 +140,7 @@ It is not there yet. On launch days it had never seen, the best hook still overc
 | Path | What |
 |---|---|
 | `score.py` | Scorer (source of truth): fixed tape, M2, protection score and burden |
-| `replay.py`, `contracts/src/ReplayManager.sol` | Replay of recorded swaps against a hook on anvil. 0 mismatches against the Python reference on 41,756 swaps |
+| `replay.py`, `contracts/src/ReplayManager.sol` | Replay of recorded swaps against a hook on anvil. For 3 reference hooks (flat, decaying, stateful), 0 mismatches against the Python reference on 41,756 swaps |
 | `contracts/src/HookpitBase.sol` | The base every contestant inherits (liquidity-launcher `InitializerHook`) |
 | `contracts/src/baselines/` | Flat, decay and stateful example hooks, plus the bytecode-check reference |
 | `tools/arena.py`, `tools/check_hook.py`, `tools/arena/` | Workspaces, sandbox settings, scorer service, generation driver, submission checks |

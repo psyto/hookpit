@@ -2,7 +2,7 @@
 
 **hookpit**, ETHGlobal Agentic Markets (Continuity track). Repository: <https://github.com/psyto/hookpit>.
 The base every AI-written hook inherits: [`contracts/src/HookpitBase.sol`](contracts/src/HookpitBase.sol) (a liquidity-launcher `InitializerHook`).
-On Sepolia, on the real PoolManager `0xE03A1074c86CFeDd5C142C4F04F1a1536e203543`, both generation-6 hooks were attached to official launches: CCA → `LBPStrategy.migrate()` → a dynamic-fee v4 pool → a swap.
+On Sepolia, on the real PoolManager `0xE03A1074c86CFeDd5C142C4F04F1a1536e203543`, both generation-6 hooks were attached to test launches we ran with Uniswap's official launch contracts: CCA → `LBPStrategy.migrate()` → a dynamic-fee v4 pool → a swap.
 
 | Hook (written by) | Address | CCA auction | `migrate()` | Swap (`Swap.fee`) |
 |---|---|---|---|---|
@@ -11,11 +11,11 @@ On Sepolia, on the real PoolManager `0xE03A1074c86CFeDd5C142C4F04F1a1536e203543`
 
 Every item below is something we hit while building it (2026-12-03 to 12-06), with the measurement, the file or the transaction that shows it. Where we have a suggestion, it follows the problem.
 
-## 1. Both AI agents keyed their hooks on `tx.origin`, and the attack round beat exactly that
+## 1. Both AI agents keyed their hooks on `tx.origin`, and the attack round went after exactly that
 
 This is the item we would most like an answer to.
 
-`beforeSwap`'s `sender` is whoever unlocked the PoolManager, i.e. the router, not the trader. A launch-day hook that wants to tell a sniper from a buyer needs per-trader memory, so both agents, independently, fell back to `tx.origin`:
+`beforeSwap`'s `sender` is whoever unlocked the PoolManager, i.e. the router, not the trader. A launch-day hook that wants to tell a sniper from a buyer needs per-trader memory, so both agents used `tx.origin`, which our brief offered as "the trader":
 
 - Codex g6: `Trader memory trader = traders[tx.origin];` ([`docs/generations/g6/codex/Hook.sol`](docs/generations/g6/codex/Hook.sol), 5 uses)
 - Claude Code g7: the same pattern ([`docs/generations/g7/claude/Hook.sol`](docs/generations/g7/claude/Hook.sol), 5 uses)
@@ -23,7 +23,7 @@ This is the item we would most like an answer to.
 It works on the recorded flow, and it is fragile in two ways we measured:
 
 - **Routers.** The 41,756 practice swaps came through **375 different routers** from 14,193 different senders. The top 5 routers carry 58% of the swaps. A trusted-router allowlist with `IMsgSender(sender).msgSender()` would have to cover hundreds of contracts on a launch day, and every one it misses falls back to the router's address.
-- **Wallet splitting.** In our attack round, an agent-written trader used 16 wallets and kept buys and sells on separate wallets, so no `tx.origin` ever reversed direction, which is what the hook's per-trader memory (`direction`, `repeats`) watches. Against Codex's g6 hook it made $6,606 on 5 unseen launch days, close to the $7,823 it makes against a flat 0.3% fee ([attack round](docs/agentic-markets/attack/)).
+- **Wallet splitting.** In our attack round, an agent-written trader used 16 wallets and kept buys and sells on separate wallets, so no `tx.origin` ever reversed direction, which is what the hook's per-trader memory (`direction`, `repeats`) watches. Against Codex's g6 hook it made $6,606 on 5 unseen launch days, close to the $7,823 it makes against a flat 0.3% fee ([attack round](docs/agentic-markets/attack/)). The same trader also accepted only low fees, so we cannot say how much of that came from splitting alone.
 
 `tx.origin` will also become a bundler or relayer as smart accounts spread.
 
@@ -32,7 +32,7 @@ It works on the recorded flow, and it is fragile in two ways we measured:
 ## 2. What we measured that may matter to Uniswap: launch-day LPs lose, and a hook can win most of it back
 
 - On the five largest CCA launches that traded on v4, the **5-minute LP markout on day one was −$643k** (−140 bp of $46.0M volume), against $182k of fees ([REPORT.md](REPORT.md)).
-- A flat 1% fee is the best time-only schedule within a 1% cap on ordinary traders: −156.6 bp. An oracle that sees the future reaches +112.5 bp. The AI-written dynamic-fee hooks reached +69.3 bp, **84% of that gap**, within the cap ([leaderboard](docs/agentic-markets/leaderboard.md)).
+- A flat 1% fee is the best of the time-only schedules we tried within a 1% cap on ordinary traders: −156.6 bp. An oracle that sees the future reaches +112.5 bp. The AI-written dynamic-fee hooks reached +69.3 bp, **84% of that gap**, within the cap ([leaderboard](docs/agentic-markets/leaderboard.md)).
 - On 5 sealed launch days from another chain, they still beat a flat fee by about 120 bp, but by charging ordinary traders 2.4–5.2%. A fee budget inside the hook (generation 7) cut that by roughly half. Not solved yet.
 
 This is why the hook point on the migrated pool matters: the launch's own LP is the party losing, and `LBPStrategy` already lets a launch choose the hook.
@@ -76,6 +76,6 @@ This is why the hook point on the migrated pool matters: the launch's own LP is 
 
 ## What we built that others can reuse
 
-- `contracts/src/ReplayManager.sol` + `replay.py`: replay recorded v4 swaps against any hook on anvil, one original transaction per replay transaction, with the original `tx.origin`, relative time, and per-swap try/revert so dropped trades leave no trace. On 41,756 swaps, the Python reference and the EVM give 0 mismatches.
+- `contracts/src/ReplayManager.sol` + `replay.py`: replay recorded v4 swaps against any hook on anvil, one original transaction per replay transaction, with the original `tx.origin`, relative time, and per-swap try/revert so dropped trades leave no trace. For 3 reference hooks (flat, decaying, stateful), the Python reference and the EVM give 0 mismatches on all 41,756 swaps.
 - `score.py`: a launch-day LP-protection benchmark (5-minute markout, with a cap on the fee burden for ordinary traders).
 - `contracts/test/LaunchSepoliaFork.t.sol`: the official launch path end to end on a Sepolia fork, with a custom hook.
