@@ -1,0 +1,28 @@
+Contracts (Foundry, Solidity 0.8.26):
+- HookpitBase subclasses liquidity-launcher's InitializerHook, so any entry plugs into LBPStrategy unchanged.
+- Agents fill in two functions: the fee before a swap and what to remember after it.
+- Source and bytecode checks ban ReturnDelta, external calls and other escape hatches.
+
+Replay scoring:
+- ReplayManager plays the PoolManager on anvil and answers extsload only for slot0 and liquidity.
+- Each original transaction becomes one replay transaction, with the original tx.origin and per-swap try/revert, so a trade that never happens leaves no trace.
+- Python is the source of truth. On 41,756 swaps, Python and the EVM give 0 mismatches.
+
+Agents:
+- Claude Code runs in its built-in sandbox: no network, the organizer's files unreadable, MCP tools denied.
+- Codex runs in its own sandbox: no network.
+- The agents ask for scores by writing a file, and a scorer outside the sandbox answers.
+- What each agent actually read is counted from its logs in DISCLOSURE.md.
+
+Sealed exam: AES-256, with the key in the macOS Keychain. The unseal script refuses to run before the freeze and checks all 16 plaintext hashes against the pre-event manifest. The key is published in the repo.
+
+Attack round: agent-written Python traders run inside sandbox-exec (no network, no user files, no subprocesses), get the market one block at a time, and their orders are injected into the EVM replay as their own transactions from 16 wallets.
+
+ENSv2 (Sepolia):
+- Uses the official contracts-v2 deployment: a UserRegistry for hookpit.eth, a PermissionedResolver, and Enhanced Access Control so that only the scorer's key can write scores.
+- Pruning is unregister + unlink.
+- The demo page reads the records live with viem.
+
+Uniswap launch on Sepolia: official CCA v2.1.0 + liquidity-launcher v3.3.0 LBPStrategy; the end-to-end flow is in contracts/script/LaunchSepolia.s.sol and a fork test.
+
+Hacky bit: Codex's hooks carry a trained tree ensemble as 58 packed 32-byte constants. The checks ban address literals; the organizer read the trees' inputs and found only market behaviour (age, impact, momentum, flow, volatility) and the hook's own per-trader memory, with no comparisons of addresses, prices or liquidity against constants. Whether the trees overfit the practice pools is what the sealed exam tested: they still beat a flat fee there, but overcharged ordinary traders.
