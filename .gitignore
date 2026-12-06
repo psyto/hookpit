@@ -9,3 +9,4 @@ tools/ens/forge/cache/
 tools/ens/forge/broadcast/
 tools/ens/node_modules/
 tools/ens/package-lock.json
+.DS_Store
