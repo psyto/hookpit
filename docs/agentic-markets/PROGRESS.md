@@ -96,3 +96,23 @@ Costs: 0.0045 ETH for the bids and the swap. Gas was close to free.
 - Scorer key `0x62ED…7Ac6`: the only key that may write practice scores.
 - Agent keys: claude `0x37c4…5D94`, codex `0xcEf2…2ab2`. Each may write only its own profile.
 - Script and fork tests: `tools/ens/forge` (13 passing).
+
+### Generations 0–6
+
+- Both agents ran 7 generations of 60 minutes each. Scores, sha256s, briefs and logs are in [docs/generations.md](../generations.md).
+- Generation 0: −99 and −137 bp. Generation 6: codex +69.32, claude +69.26, both within the cap: 84% of the gap between a flat 1% fee and the oracle.
+- After each generation, the hooks were deployed on Sepolia, got ENS names, and the losing lineage's name was pruned.
+
+## 2026-12-05
+
+- **Attack round** (spec §21, DISCLOSURE A5): each agent wrote a trader against the rival's g6 hook. The traders were frozen by sha256 before the unseal. Results: [attack/attack_exam.md](attack/attack_exam.md).
+- **Final exam** (DISCLOSURE A6): the seal was opened after the freeze, and all 16 files matched. No winner: one of the 6 sealed pools (SLOP) has no migration record, and the pre-event rule says to stop. On the other 5, both g6 hooks still beat a flat 1% fee by about 120 bp, but charged ordinary traders 2.4–5.2%, over the cap. [final_exam/](final_exam/).
+- **On Sepolia**: both g6 hooks were attached to official Uniswap launches (CCA → LBPStrategy `migrate()` → v4 pool → swap). [sepolia_launches.jsonl](sepolia_launches.jsonl).
+- **Generation 7** (spec §22, DISCLOSURE A7): a next-season preview. Told only that the g6 hooks overcharged on an unseen chain, both agents put a fee budget inside the hook. On the 5 sealed pools, the overcharge roughly halved (codex 0.5–3.3%, inside the cap on 3 of 5). [final_exam/preview_g7_on_exam_pools.md](final_exam/preview_g7_on_exam_pools.md).
+- **Published**: the history was redacted once and the repository made public (DISCLOSURE A8). The demo page deploys with GitHub Actions.
+- **Feedback to Uniswap**: [FEEDBACK.md](../../FEEDBACK.md).
+
+## 2026-12-06
+
+- Demo video recorded in the author's own voice (3:10, 1080p). Script and scene times: [VIDEO.md](VIDEO.md).
+- Submitted to ETHGlobal Agentic Markets: Continuity track, Top 10 and partner prizes, Uniswap Foundation. The Uniswap Developer Feedback Form was sent too. Form answers: [SUBMISSION.md](SUBMISSION.md) and [form/](form/).

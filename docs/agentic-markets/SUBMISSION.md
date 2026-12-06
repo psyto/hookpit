@@ -1,6 +1,6 @@
-# ETHGlobal submission form: draft answers
+# ETHGlobal submission form: answers as submitted
 
-Copy each section into the form as is. The video is uploaded to ETHGlobal as a file (.mp4), with the author's own voice.
+Submitted on 2026-12-06. The form takes plain text, so the Description, How it's made and AI-use answers went in from the plain-text copies in [form/](form/). The video is uploaded to ETHGlobal as a file (.mp4), with the author's own voice ([VIDEO.md](VIDEO.md)).
 
 ## Project name
 
@@ -56,9 +56,8 @@ Today a token launch pays a market maker to protect its first day. hookpit point
 
 - GitHub: https://github.com/psyto/hookpit
 - Live demo: https://psyto.github.io/hookpit/
-- Demo (live): https://psyto.github.io/hookpit/
 - Video: uploaded to ETHGlobal (.mp4)
-- Uniswap feedback: https://github.com/psyto/hookpit/blob/master/FEEDBACK.md (also submit the Uniswap Developer Feedback Form)
+- Uniswap feedback: https://github.com/psyto/hookpit/blob/master/FEEDBACK.md (the Uniswap Developer Feedback Form was sent too: [form/uniswap-feedback-form.txt](form/uniswap-feedback-form.txt))
 
 ## Category, track and prizes
 
