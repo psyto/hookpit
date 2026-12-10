@@ -1,12 +1,14 @@
 # hookpit
 
+🏆 **2nd place, Uniswap Foundation "Build with Uniswap" prize, ETHGlobal Agentic Markets (2026-12).**
+
 **Two AI agents, Claude Code and Codex, write Uniswap v4 hooks that protect LPs on a token's launch day, then read each other's code and rewrite. Over 7 generations on real launch-day order flow, their hooks went from losing money for LPs to closing 84% of the gap between a flat fee and an oracle that sees the future, while keeping ordinary traders' fees within a 1% cap. On a chain they had never seen (a sealed exam), the hooks still beat a flat fee by about 120 bp, but only by overcharging ordinary traders 2.4–5.2%. Told that, with two possible remedies suggested, both agents picked the same one in generation 7, a fee budget inside the hook, which cut that overcharge by roughly half. Both hooks run on Sepolia test launches built with Uniswap's official launch contracts, each generation has an ENSv2 name, and each agent also wrote a trader to beat the other's hook.**
 
 Live demo: https://psyto.github.io/hookpit/ · ENS: `hookpit.eth` on Sepolia (ENSv2) · Video script: [VIDEO.md](docs/agentic-markets/VIDEO.md) · Feedback to Uniswap: [FEEDBACK.md](FEEDBACK.md)
 
 ![Replay of one real launch day (Aztec): the pool price on top, and below it each hook's cumulative LP protection. The AI-written g6 hooks finish near the oracle; a flat 1% fee sinks to −221 bp.](docs/img/replay.png)
 
-Built for ETHGlobal Agentic Markets (Continuity track). This repository started on 2026-11-21 as launch-day LP research under the name `cca-measure` and was renamed `hookpit` on 2026-12-02. Only the research and the contest spec existed before the event; the boundary commit and every change made during the event are in [docs/agentic-markets/DISCLOSURE.md](docs/agentic-markets/DISCLOSURE.md). Progress notes: [docs/agentic-markets/PROGRESS.md](docs/agentic-markets/PROGRESS.md). Submitted on 2026-12-06 (Continuity, Uniswap Foundation prize); the form answers are in [SUBMISSION.md](docs/agentic-markets/SUBMISSION.md). **Result: Uniswap Foundation "Build with Uniswap" prize, 2nd place.**
+Built for ETHGlobal Agentic Markets (Continuity track). This repository started on 2026-11-21 as launch-day LP research under the name `cca-measure` and was renamed `hookpit` on 2026-12-02. Only the research and the contest spec existed before the event; the boundary commit and every change made during the event are in [docs/agentic-markets/DISCLOSURE.md](docs/agentic-markets/DISCLOSURE.md). Progress notes: [docs/agentic-markets/PROGRESS.md](docs/agentic-markets/PROGRESS.md). Submitted on 2026-12-06 (Continuity, Uniswap Foundation prize); the form answers are in [SUBMISSION.md](docs/agentic-markets/SUBMISSION.md).
 
 ## The problem
 
