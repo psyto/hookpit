@@ -116,3 +116,7 @@ Costs: 0.0045 ETH for the bids and the swap. Gas was close to free.
 
 - Demo video recorded in the author's own voice (3:10, 1080p). Script and scene times: [VIDEO.md](VIDEO.md).
 - Submitted to ETHGlobal Agentic Markets: Continuity track, Top 10 and partner prizes, Uniswap Foundation. The Uniswap Developer Feedback Form was sent too. Form answers: [SUBMISSION.md](SUBMISSION.md) and [form/](form/).
+
+## 2026-12-11
+
+- Result announced: Uniswap Foundation "Build with Uniswap", 2nd place ($1,000 USDC).

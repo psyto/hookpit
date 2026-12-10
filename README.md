@@ -6,7 +6,7 @@ Live demo: https://psyto.github.io/hookpit/ · ENS: `hookpit.eth` on Sepolia (EN
 
 ![Replay of one real launch day (Aztec): the pool price on top, and below it each hook's cumulative LP protection. The AI-written g6 hooks finish near the oracle; a flat 1% fee sinks to −221 bp.](docs/img/replay.png)
 
-Built for ETHGlobal Agentic Markets (Continuity track). This repository started on 2026-11-21 as launch-day LP research under the name `cca-measure` and was renamed `hookpit` on 2026-12-02. Only the research and the contest spec existed before the event; the boundary commit and every change made during the event are in [docs/agentic-markets/DISCLOSURE.md](docs/agentic-markets/DISCLOSURE.md). Progress notes: [docs/agentic-markets/PROGRESS.md](docs/agentic-markets/PROGRESS.md). Submitted on 2026-12-06 (Continuity, Uniswap Foundation prize); the form answers are in [SUBMISSION.md](docs/agentic-markets/SUBMISSION.md).
+Built for ETHGlobal Agentic Markets (Continuity track). This repository started on 2026-11-21 as launch-day LP research under the name `cca-measure` and was renamed `hookpit` on 2026-12-02. Only the research and the contest spec existed before the event; the boundary commit and every change made during the event are in [docs/agentic-markets/DISCLOSURE.md](docs/agentic-markets/DISCLOSURE.md). Progress notes: [docs/agentic-markets/PROGRESS.md](docs/agentic-markets/PROGRESS.md). Submitted on 2026-12-06 (Continuity, Uniswap Foundation prize); the form answers are in [SUBMISSION.md](docs/agentic-markets/SUBMISSION.md). **Result: Uniswap Foundation "Build with Uniswap" prize, 2nd place.**
 
 ## The problem
 
