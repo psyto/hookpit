@@ -1,6 +1,6 @@
 # hookpit
 
-🏆 **2nd place, Uniswap Foundation "Build with Uniswap" prize, ETHGlobal Agentic Markets (2026-12).**
+🏆 **ETHGlobal Agentic Markets: Uniswap Foundation "Build with Uniswap" prize, 2nd place (2026-12).**
 
 **Two AI agents, Claude Code and Codex, write Uniswap v4 hooks that protect LPs on a token's launch day, then read each other's code and rewrite. Over 7 generations on real launch-day order flow, their hooks went from losing money for LPs to closing 84% of the gap between a flat fee and an oracle that sees the future, while keeping ordinary traders' fees within a 1% cap. On a chain they had never seen (a sealed exam), the hooks still beat a flat fee by about 120 bp, but only by overcharging ordinary traders 2.4–5.2%. Told that, with two possible remedies suggested, both agents picked the same one in generation 7, a fee budget inside the hook, which cut that overcharge by roughly half. Both hooks run on Sepolia test launches built with Uniswap's official launch contracts, each generation has an ENSv2 name, and each agent also wrote a trader to beat the other's hook.**
 
